@@ -92,12 +92,13 @@
 ### P5 构建与交付（进行中）
 
 - [x] `flutter test`（连接映射、存储、会话排序、聊天行/审批/输入框）。
-- [x] `flutter build apk`（debug + release 已出包；release 为模板 debug 签名）。
+- [x] `flutter build apk`（debug + release 已出包；release 使用固定 keystore 签名）。
 - [x] `tool/build_apk.sh` + `tool/flutter_engine_repo.py`（本地 engine Maven 仓）。
 - [x] 真机验证：配对、cookie、会话、聊天发送、文件、终端。
 - [x] README + docs/BUILD.md（如何起 `dsh web --trusted-host`、配对、权限、排障）。
-- [x] 最终 release APK 已构建/安装（debug 签名）。
-- [ ] 生产签名、商店分发（未做）。
+- [x] 最终 release APK 已构建/安装。
+- [x] 生产签名（固定 keystore，CI 从 Secrets 还原；见 `docs/RELEASE.md`）。
+- [ ] 商店分发（未做）。
 
 ## 3. 里程碑
 

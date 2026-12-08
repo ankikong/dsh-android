@@ -8,7 +8,7 @@
 | JDK | 21 | Gradle 9.3.1 / AGP 9.1.0 / Kotlin 2.4.0 |
 | Android SDK | platform 35 + 36，build-tools 35.0.0 + 36.0.0 | platform 35 是部分插件 / AGP 的默认 |
 | minSdk / targetSdk | 26 / Flutter 默认（36） | 只支持远程直连，无本地引擎 |
-| App id | `cn.ankikong.dsh` | |
+| App id | `cn.ankikong.dsh`（debug 包为 `cn.ankikong.dsh.debug`） | |
 
 ## 2. 一次性环境
 
@@ -50,7 +50,7 @@ tool/build_apk.sh --release --both  # release，同时产出全部 ABI + arm64
 | `app-release-universal.apk` | 三个 ABI | 通用包的稳定命名 |
 
 `--both` 会先构建通用包，再构建 arm64 包，最后把 `app-release.apk` 恢复成通用包；发布时按渠道选择对应文件。
-两个包都用当前模板 debug 签名，仅本地安装。
+两个包都用 release keystore 签名（配置见 [RELEASE.md](RELEASE.md)）。
 
 `tool/build_apk.sh` 做两件事：
 
@@ -123,4 +123,5 @@ rm -rf ~/.gradle/caches/modules-2/metadata-*/descriptors/io.flutter
 - `build/app/outputs/flutter-apk/app-release.apk`
 - 真机安装：`adb install -r <apk>`
 
-当前未配置 release 签名；发布前需要自己的 keystore，且不要把签名材料入库。
+release 签名来自 `android/key.properties`（本地）或 `ANDROID_KEYSTORE_*` 环境变量（CI），签名材料一律不入库；
+生成与 GitHub Secrets 配置见 [RELEASE.md](RELEASE.md)。未配置时回退 debug 签名，产物无法覆盖正式包。

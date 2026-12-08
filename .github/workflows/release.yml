@@ -23,7 +23,6 @@ jobs:
     env:
       PUB_HOSTED_URL: https://pub.dev
       TAG: ${{ inputs.tag }}
-      GITHUB_RUN_NUMBER: ${{ github.run_number }}
 
     steps:
       - name: Checkout
@@ -42,6 +41,13 @@ jobs:
           fi
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             echo "Tag already exists: $TAG" >&2
+            exit 1
+          fi
+          PKG_VERSION=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1)
+          PKG_NAME="${PKG_VERSION%%+*}"
+          if [[ "${TAG#v}" != "$PKG_NAME" ]]; then
+            echo "Tag $TAG does not match pubspec.yaml version: $PKG_VERSION" >&2
+            echo "Bump pubspec.yaml version (name + build number) and commit before running." >&2
             exit 1
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
@@ -78,20 +84,60 @@ jobs:
           flutter pub get
           flutter precache --android
 
+      - name: Restore release keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_BASE64:-}" ]]; then
+            echo "Missing secret ANDROID_KEYSTORE_BASE64." >&2
+            echo "Release APKs must be signed with the stable keystore, see docs/RELEASE.md." >&2
+            exit 1
+          fi
+          if [[ -z "${KEYSTORE_PASSWORD:-}" ]]; then
+            echo "Missing secret ANDROID_KEYSTORE_PASSWORD, see docs/RELEASE.md." >&2
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dsh-release.keystore"
+          test -s "$RUNNER_TEMP/dsh-release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/dsh-release.keystore" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "${KEY_ALIAS:-dsh}" >/dev/null
+          {
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/dsh-release.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-dsh}"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
+          } >> "$GITHUB_ENV"
+
       - name: Build universal and arm64 APKs
         id: build
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${TAG#v}"
-          EXTRA=()
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            EXTRA=(--build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER")
-          fi
+          # Version comes from pubspec.yaml only: the same commit must produce the
+          # same versionCode locally and in CI, otherwise one build cannot upgrade
+          # over the other.
           chmod +x tool/build_apk.sh
-          tool/build_apk.sh --release --both "${EXTRA[@]}"
+          tool/build_apk.sh --release --both
           test -f build/app/outputs/flutter-apk/app-release-universal.apk
           test -f build/app/outputs/flutter-apk/app-release-arm64.apk
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for apk in \
+            build/app/outputs/flutter-apk/app-release-universal.apk \
+            build/app/outputs/flutter-apk/app-release-arm64.apk; do
+            echo "$apk"
+            "$APKSIGNER" verify --print-certs "$apk" \
+              | sed -n 's/^Signer #1 certificate SHA-256 digest: /  cert SHA-256 /p'
+          done
 
       - name: Collect release assets
         shell: bash

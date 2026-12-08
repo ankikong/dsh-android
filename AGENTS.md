@@ -24,7 +24,7 @@ flutter pub get
 flutter analyze
 flutter test
 tool/build_apk.sh                 # debug；不要直接用 flutter build 拉 400MB engine
-tool/build_apk.sh --release       # release（debug 签名）
+tool/build_apk.sh --release       # release（固定 keystore 签名，见 docs/RELEASE.md）
 ```
 
 ## 关键入口
@@ -38,4 +38,3 @@ tool/build_apk.sh --release       # release（debug 签名）
 | 主题 | `lib/ui/theme/`、`docs/adr/0004-port-dsh-go-theme.md` |
 | 构建/依赖钉版 | `docs/BUILD.md`、`docs/adr/0007-build-toolchain-pins.md` |
 | 测试 | `docs/TESTING.md` |
-

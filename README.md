@@ -54,7 +54,7 @@ UI 与交互参考 [dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)，但去掉�
 # 依赖：Flutter 3.47.7+、JDK 21、Android SDK platform 35/36 + build-tools 35/36
 export ANDROID_HOME="$HOME/Android/Sdk"
 tool/build_apk.sh                        # Debug APK（全部 ABI）
-tool/build_apk.sh --release              # Release APK（全部 ABI，模板 debug 签名）
+tool/build_apk.sh --release              # Release APK（全部 ABI，固定 keystore 签名）
 tool/build_apk.sh --release --arm64      # Release APK（仅 arm64-v8a，约 28 MB）
 tool/build_apk.sh --release --both       # 同时产出通用包和 arm64 包
 ```

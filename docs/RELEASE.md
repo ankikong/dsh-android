@@ -2,12 +2,62 @@
 
 工作流：`.github/workflows/release.yml`
 
+## 版本真源
+
+`pubspec.yaml` 的 `version: X.Y.Z+N` 是唯一真源，CI 不再用 `--build-name/--build-number` 覆盖：
+
+| 产物字段 | 取值 |
+|---|---|
+| APK `versionName` | `X.Y.Z` |
+| APK `versionCode` | `N` |
+| Git tag | 必须是 `vX.Y.Z`，工作流会校验 |
+
+这样同一个提交上，本地 `tool/build_apk.sh --release` 和 CI 编出来的 `versionCode` 完全相同，互相覆盖安装不会降级
+（Android 只拒绝更小的 versionCode，同号允许覆盖）。
+
+发版步骤：把 `version` 的 `N` 加一（需要时同时改 `X.Y.Z`）→ 提交 → 运行工作流 → 填入 `vX.Y.Z`。
+`N` 的上限：Google Play 2100000000，Android 平台 2147483647；侧载只需要保证单调递增。
+
+## 首次配置：签名
+
+release 必须用固定 keystore 签名。debug 签名（或每台机器各自生成的 keystore）证书不同，覆盖安装会报
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`（设备提示“签名不一致”），跟 versionCode 大小无关。
+
+1. 生成一次，**务必备份**（丢失后所有已装用户必须卸载重装才能继续升级）：
+
+   ```bash
+   keytool -genkeypair -keystore android/release.keystore -alias dsh \
+     -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. 仓库 Settings → Secrets and variables → Actions，添加：
+
+   | Secret | 值 |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | `base64 -w0 android/release.keystore` |
+   | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+   | `ANDROID_KEY_ALIAS` | `dsh` |
+   | `ANDROID_KEY_PASSWORD` | 与 keystore 密码相同（PKCS12 的 key 密码即 store 密码） |
+
+3. 本地构建用 `android/key.properties`（已 gitignore）：
+
+   ```properties
+   storeFile=release.keystore
+   storePassword=<keystore 密码>
+   keyAlias=dsh
+   keyPassword=<同上>
+   ```
+
+缺少签名配置时，release 构建会回退 debug 签名并打印告警——只适合本机调试，产物不能覆盖正式包。
+
+debug 构建的 applicationId 带 `.debug` 后缀（`cn.ankikong.dsh.debug`），本地调试包和发布包可以共存，互不覆盖。
+
 ## 触发
 
 GitHub → Actions → **Release APK** → **Run workflow**：
 
-- 分支选 `main`
-- `tag` 填目标 tag，例如 `v1.1.0`
+- 分支选 `main`（`workflow_dispatch` 用的是所选 ref 上的工作流文件，版本号必须已经提交）
+- `tag` 填目标 tag，例如 `v1.1.0`，必须与 `pubspec.yaml` 的 `version` 名一致
 - 只能使用字母/数字/`.`/`_`/`-`，不能带 `/`
 - 同名 tag 已存在时工作流会直接失败
 
@@ -15,29 +65,28 @@ GitHub → Actions → **Release APK** → **Run workflow**：
 
 ## 流程
 
-1. 校验 tag 格式和是否已存在
+1. 校验 tag 格式、是否已存在、是否与 `pubspec.yaml` 的版本一致
 2. 安装 JDK 21、Android SDK 35/36、NDK 28.2.13676358、Flutter 3.47.7
-3. `tool/build_apk.sh --release --both`
+3. 从 Secrets 还原 release keystore
+4. `tool/build_apk.sh --release --both`（版本号取自 pubspec，不覆盖）
    - 通用包（arm64-v8a + armeabi-v7a + x86_64）
    - arm64-v8a 单包
-4. 生成 `SHA256SUMS`
-5. 先上传 GitHub Actions artifact（保留构建记录）
-6. 构建成功后才创建并推送 annotated tag
-7. 创建 GitHub Release，上传：
+5. 校验两个 APK 的签名指纹并打印 SHA-256
+6. 生成 `SHA256SUMS`
+7. 先上传 GitHub Actions artifact（保留构建记录）
+8. 构建成功后才创建并推送 annotated tag
+9. 创建 GitHub Release，上传：
    - `dsh-android-<tag>-universal.apk`
    - `dsh-android-<tag>-arm64.apk`
    - `SHA256SUMS`
 
-tag 形如 `v1.2.3` 时，APK 的 `versionName` 使用 `1.2.3`，`versionCode` 使用 Actions run number；
-其他 tag 保持 `pubspec.yaml` 的版本号。
-
 ## 注意
 
-- 当前 release 仍使用**模板 debug 签名**，未配置正式 keystore；正式分发前需要改
-  `android/app/build.gradle.kts` 并配置签名 secrets。
+- 换 keystore 等于换证书：已装用户必须卸载重装，发布后不要更换。
 - 如果构建失败，tag 不会创建，可以直接修复后重跑同 tag。
 - 如果 tag 已推送但 Release 上传失败，需要删除远端 tag/Release 后重跑，或换新 tag。
 - 工作流使用 `GITHUB_TOKEN`，仓库 Settings → Actions → General 需允许 workflow 写 contents。
+- 版本只能往前走：从旧提交编出的包装到已升级的设备上会因 versionCode 更小而失败，这是预期行为。
 
 ## 本地等价构建
 

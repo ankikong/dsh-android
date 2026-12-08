@@ -81,7 +81,7 @@
 | F5.5 | 通知 / 状态栏保活 | 设置开关；失败/需确认/需回答通知；前台服务常驻 | DONE（Android 原生服务 + 设置开关；Kotlin 编译通过） |
 | F5.4 | 空态/错误/离线/骨架 | 全链路无死路 | WIP |
 | F5.5 | 单元/widget/协议测试 | analyze/test 全绿 | DONE（41 项） |
-| F5.6 | Release APK + README | 可安装、文档可复现 | DONE（release 为模板 debug 签名） |
+| F5.6 | Release APK + README | 可安装、文档可复现 | DONE（release 使用固定 keystore 签名） |
 
 ## 明确不做（CUT）
 
