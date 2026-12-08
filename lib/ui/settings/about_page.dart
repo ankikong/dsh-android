@@ -56,18 +56,7 @@ class AboutPage extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 14),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(appDisplayName, style: text.headlineSmall),
-                                Text(
-                                  '版本 $appVersion',
-                                  style: text.labelSmall?.copyWith(
-                                    color: colors.textTertiary,
-                                  ),
-                                ),
-                              ],
-                            ),
+                            Text(appDisplayName, style: text.headlineSmall),
                           ],
                         ),
                         const SizedBox(height: 20),
@@ -111,7 +100,6 @@ class AboutPage extends StatelessWidget {
                                 onTap: () => showLicensePage(
                                   context: context,
                                   applicationName: appDisplayName,
-                                  applicationVersion: appVersion,
                                   applicationLegalese: 'AGPL-3.0',
                                 ),
                               ),

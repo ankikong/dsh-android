@@ -22,6 +22,7 @@
 - 文档体系：BUILD / TESTING / MAINTENANCE / ADR / 截图 / API_COOKBOOK / UI_REFERENCE。
 - 输入框草稿按「主机 + 会话」持久化；切会话/重启恢复。
 - 设置新增「关于」页：版本、远程-only 说明、开源许可页、内置第三方声明；GlassCard 补 Material 祖先修复 ListTile 断言。
+- 关于页与设置入口不再显示应用内版本号：版本以安装包 `versionName`（Release tag）为准，避免出现两份互相矛盾的版本。
 - 大屏（≥840dp）常驻会话侧栏；窄屏保持抽屉。
 - 连接：地址不变仅更新 token 时立即重试；地址变化由主机切换自动重连，避免双重连接。
 - 修复发布工作流：`android-actions/setup-android` 升到 v4。v3 默认执行 `sdkmanager tools`，而 `tools` 包已被
@@ -48,4 +49,3 @@
 - vendor `dsh_client`（dsh-Go `da5877f1`）与 JetBrains Mono / DshIcons 字体。
 - 移植 dsh-Go 雾蓝玻璃主题令牌（配色、字体、圆角、玻璃、动效）。
 - 建立文档体系：计划、架构、功能清单、测试、维护契约、ADR 模板。
-

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app_info.dart';
 import '../../state/hosts.dart';
 import '../../state/notifications.dart';
 import '../../state/settings.dart';
@@ -271,7 +270,7 @@ class SettingsPage extends ConsumerWidget {
                             child: ListTile(
                               leading: const Icon(AppIcons.info),
                               title: const Text('关于 DSH 远程'),
-                              subtitle: Text('版本 $appVersion · 许可与第三方声明'),
+                              subtitle: const Text('许可与第三方声明'),
                               trailing: const Icon(
                                 AppIcons.disclosure,
                                 size: 16,
