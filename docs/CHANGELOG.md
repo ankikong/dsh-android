@@ -24,6 +24,8 @@
 - 设置新增「关于」页：版本、远程-only 说明、开源许可页、内置第三方声明；GlassCard 补 Material 祖先修复 ListTile 断言。
 - 大屏（≥840dp）常驻会话侧栏；窄屏保持抽屉。
 - 连接：地址不变仅更新 token 时立即重试；地址变化由主机切换自动重连，避免双重连接。
+- 修复发布工作流：`android-actions/setup-android` 升到 v4。v3 默认执行 `sdkmanager tools`，而 `tools` 包已被
+  Google 从 SDK 仓库下线，导致「Set up Android SDK」步骤失败；v4 默认只装 `platform-tools`。
 - 新增通知开关、状态栏保活前台服务、后台失败/审批/提问提醒；
 - 新增 Goal/Todo 双条与详情、待办清单展开；已完成 Goal 不显示；子代理工具行可打开子会话，子代理页可返回主会话。
 - 等待提示改为精确的 `waitingForFirstToken`：无首 token 才显示，任务结束/首 token 到达立即消失。
