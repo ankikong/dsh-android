@@ -30,14 +30,20 @@ release 必须用固定 keystore 签名。debug 签名（或每台机器各自�
      -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-2. 仓库 Settings → Secrets and variables → Actions，添加：
+2. 建 environment：Settings → Environments → **New environment** → 名字填 `release`
+   - 在它的 **Environment secrets** 里加下表 4 个值（不是 Settings → Secrets and variables → Actions）
+   - **Deployment branches and tags** 选 *Selected branches and tags*，加 `main`，这样非 main 的
+     workflow 拿不到这把 key；可选 **Required reviewers** 加自己，发版时多一次批准
+   - workflow 的 `build` job 已声明 `environment: release`，不声明就读不到这些 secret
 
    | Secret | 值 |
    |---|---|
-   | `ANDROID_KEYSTORE_BASE64` | `base64 -w0 android/release.keystore` |
-   | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+   | `ANDROID_KEYSTORE_BASE64` | `base64 -w0 android/release.keystore` 的单行输出 |
+   | `ANDROID_KEYSTORE_PASSWORD` | `android/key.properties` 里的 `storePassword` |
    | `ANDROID_KEY_ALIAS` | `dsh` |
-   | `ANDROID_KEY_PASSWORD` | 与 keystore 密码相同（PKCS12 的 key 密码即 store 密码） |
+   | `ANDROID_KEY_PASSWORD` | 与 `ANDROID_KEYSTORE_PASSWORD` 相同（PKCS12 的 key 密码即 store 密码） |
+
+   四个值都不要带前缀、引号或多余空白；base64 必须单行（`-w0`）。
 
 3. 本地构建用 `android/key.properties`（已 gitignore）：
 
@@ -56,12 +62,16 @@ debug 构建的 applicationId 带 `.debug` 后缀（`cn.ankikong.dsh.debug`）�
 
 GitHub → Actions → **Release APK** → **Run workflow**：
 
-- 分支选 `main`（`workflow_dispatch` 用的是所选 ref 上的工作流文件，版本号必须已经提交）
+- 分支选 `main`（`workflow_dispatch` 用的是所选 ref 上的工作流文件，版本号必须已经提交；
+  `release` environment 只允许 `main` 部署，选别的分支会在环境门禁处失败）
 - `tag` 填目标 tag，例如 `v1.1.0`，必须与 `pubspec.yaml` 的 `version` 名一致
 - 只能使用字母/数字/`.`/`_`/`-`，不能带 `/`
 - 同名 tag 已存在时工作流会直接失败
 
 工作流以**所选提交**为发布点。
+
+如果 `release` environment 配了 **Required reviewers**，run 会在构建前停在“Waiting for approval”，
+批准后才开始跑。
 
 ## 流程
 

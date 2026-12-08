@@ -19,6 +19,7 @@ jobs:
   build:
     name: Build and publish
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 60
     env:
       PUB_HOSTED_URL: https://pub.dev
