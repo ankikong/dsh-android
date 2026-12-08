@@ -1,0 +1,166 @@
+import 'package:dsh_android/ui/chat/chat_entries.dart';
+import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+ToolChatItem tool(String id) => ToolChatItem(
+  callId: id,
+  name: 'bash',
+  arguments: '{}',
+  status: ToolStatus.succeeded,
+);
+
+void main() {
+  test('连续 3 个工具折叠成一组，少于 3 个保持单行', () {
+    final entries = groupToolCalls([tool('a'), tool('b'), tool('c')]);
+    expect(entries.single, isA<ToolGroupEntry>());
+    expect((entries.single as ToolGroupEntry).tools.length, 3);
+
+    final two = groupToolCalls([tool('a'), tool('b')]);
+    expect(two.length, 2);
+    expect(two.every((e) => e is ChatItemEntry), isTrue);
+  });
+
+  test('历史窗口外的孤儿 tool/result 不显示', () {
+    final orphan = ToolChatItem(
+      callId: 'tcall_x',
+      name: 'tool',
+      arguments: '',
+      status: ToolStatus.succeeded,
+    );
+    final entries = buildChatEntries([orphan, tool('real')], const []);
+    expect(entries.length, 1);
+    expect((entries.single as ChatItemEntry).item, isA<ToolChatItem>());
+    expect((entries.single as ChatItemEntry).item.key, 'treal');
+  });
+
+  test('非工具行会打断分组', () {
+    final entries = groupToolCalls([
+      tool('a'),
+      tool('b'),
+      const NoticeChatItem(seq: 1, kind: 'error', text: 'x'),
+      tool('c'),
+      tool('d'),
+      tool('e'),
+    ]);
+    expect(entries.map((e) => e.runtimeType), [
+      ChatItemEntry,
+      ChatItemEntry,
+      ChatItemEntry,
+      ToolGroupEntry,
+    ]);
+  });
+
+  test('正常结束的轮次把过程收进一行，保留最终回答', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        endSeq: 30,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries([
+      UserChatItem(
+        seq: 5,
+        time: DateTime(2026, 12, 8),
+        text: 'hi',
+        images: const [],
+        files: const [],
+      ),
+      const AssistantChatItem(id: 'a1', seq: 12, text: '', reasoning: 'think'),
+      ToolChatItem(
+        callId: 't1',
+        name: 'bash',
+        arguments: '{}',
+        status: ToolStatus.succeeded,
+        seq: 15,
+      ),
+      const AssistantChatItem(id: 'a2', seq: 20, text: 'answer', reasoning: ''),
+    ], turns);
+    expect(entries.length, 4);
+    expect(entries[1], isA<TurnProcessEntry>());
+    final process = entries[1] as TurnProcessEntry;
+    expect(process.toolCalls, 1);
+    expect(process.process.length, 2);
+    expect((entries[2] as ChatItemEntry).item, isA<AssistantChatItem>());
+    expect(
+      ((entries[2] as ChatItemEntry).item as AssistantChatItem).reasoning,
+      '',
+    );
+  });
+
+  test('运行中的轮次不折叠', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries([tool('a'), tool('b'), tool('c')], turns);
+    expect(entries.single, isA<ToolGroupEntry>());
+  });
+
+  test('普通问答只有一段思考时不额外折叠', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        endSeq: 30,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries([
+      const AssistantChatItem(id: 'a1', seq: 12, text: '', reasoning: 'think'),
+      const AssistantChatItem(id: 'a2', seq: 20, text: 'answer', reasoning: ''),
+    ], turns);
+    expect(entries.length, 3);
+    expect(entries[0], isA<ChatItemEntry>());
+    expect(entries[1], isA<ChatItemEntry>());
+    expect(entries[2], isA<TurnFooterEntry>());
+  });
+
+  test('用户输入与 turn start 同 seq 时也不被折叠', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        endSeq: 30,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries([
+      UserChatItem(
+        seq: 10,
+        time: DateTime(2026, 12, 8),
+        text: '请修改',
+        images: const [],
+        files: const [],
+      ),
+      const AssistantChatItem(id: 'a1', seq: 12, text: '', reasoning: 'think'),
+      const ToolChatItem(
+        callId: 't1',
+        name: 'bash',
+        arguments: '{}',
+        status: ToolStatus.succeeded,
+        seq: 15,
+      ),
+      const AssistantChatItem(id: 'a2', seq: 20, text: 'answer', reasoning: ''),
+    ], turns);
+    expect(entries[0], isA<ChatItemEntry>());
+    expect((entries[0] as ChatItemEntry).item, isA<UserChatItem>());
+    expect(entries[1], isA<TurnProcessEntry>());
+    expect(entries[2], isA<ChatItemEntry>());
+    expect(entries[3], isA<TurnFooterEntry>());
+  });
+}

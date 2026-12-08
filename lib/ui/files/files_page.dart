@@ -1,0 +1,368 @@
+import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../state/files.dart';
+import '../common/backdrop.dart';
+import '../common/format.dart';
+import '../theme/theme.dart';
+
+class FilesPage extends ConsumerWidget {
+  const FilesPage({super.key, required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(workspaceFilesProvider(sessionId));
+    final colors = DshColors.of(context);
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      body: DshBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: '返回',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(AppIcons.back),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('工作区文件', style: text.titleSmall),
+                          Text(
+                            state.path.isEmpty ? '/' : '/${state.path}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.monoLabel(
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (state.path.isNotEmpty)
+                      IconButton(
+                        tooltip: '上一级',
+                        onPressed: () => ref
+                            .read(workspaceFilesProvider(sessionId).notifier)
+                            .up(),
+                        icon: const Icon(AppIcons.keyUp, size: 20),
+                      ),
+                    IconButton(
+                      tooltip: '刷新',
+                      onPressed: () => ref
+                          .read(workspaceFilesProvider(sessionId).notifier)
+                          .refresh(),
+                      icon: const Icon(AppIcons.refresh, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: _body(context, ref, state)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, WidgetRef ref, WorkspaceFilesState state) {
+    final colors = DshColors.of(context);
+    final text = Theme.of(context).textTheme;
+    if (state.loading) return const Center(child: CircularProgressIndicator());
+    if (state.error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(AppIcons.warning, size: 30, color: colors.danger),
+              const SizedBox(height: 12),
+              Text(
+                '${state.error}',
+                style: text.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: () => ref
+                    .read(workspaceFilesProvider(sessionId).notifier)
+                    .refresh(),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (state.entries.isEmpty) {
+      return Center(
+        child: Text(
+          '这个目录是空的',
+          style: text.bodySmall?.copyWith(color: colors.textTertiary),
+        ),
+      );
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          itemCount: state.entries.length + (state.truncated ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(height: 2),
+          itemBuilder: (context, index) {
+            if (index == state.entries.length) {
+              return Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  '目录项过多，已截断。',
+                  style: text.labelSmall?.copyWith(color: colors.textTertiary),
+                ),
+              );
+            }
+            final entry = state.entries[index];
+            return _EntryRow(
+              entry: entry,
+              onTap: () {
+                if (entry.isDirectory) {
+                  ref
+                      .read(workspaceFilesProvider(sessionId).notifier)
+                      .openDirectory(entry.name);
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => FilePreviewPage(
+                        sessionId: sessionId,
+                        path: joinPath(state.path, entry.name),
+                        name: entry.name,
+                      ),
+                    ),
+                  );
+                }
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _EntryRow extends StatelessWidget {
+  const _EntryRow({required this.entry, required this.onTap});
+
+  final DshWorkspaceEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshColors.of(context);
+    final text = Theme.of(context).textTheme;
+    final icon = entry.isDirectory
+        ? AppIcons.folderOpen
+        : _fileIcon(entry.name);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppShape.sm),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 19,
+                color: entry.isDirectory ? colors.warning : colors.textTertiary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  entry.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium,
+                ),
+              ),
+              if (entry.size != null)
+                Text(
+                  formatBytes(entry.size),
+                  style: text.labelSmall?.copyWith(color: colors.textDisabled),
+                ),
+              if (entry.isDirectory) ...[
+                const SizedBox(width: 4),
+                Icon(AppIcons.disclosure, size: 15, color: colors.textDisabled),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static IconData _fileIcon(String name) {
+    final lower = name.toLowerCase();
+    if (RegExp(r'\.(png|jpe?g|webp|gif|svg)$').hasMatch(lower)) {
+      return AppIcons.image;
+    }
+    return AppIcons.document;
+  }
+}
+
+class FilePreviewPage extends ConsumerWidget {
+  const FilePreviewPage({
+    super.key,
+    required this.sessionId,
+    required this.path,
+    required this.name,
+  });
+
+  final String sessionId;
+  final String path;
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preview = ref.watch(
+      filePreviewProvider((sessionId: sessionId, path: path)),
+    );
+    final colors = DshColors.of(context);
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      body: DshBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: '返回',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(AppIcons.back),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.titleSmall,
+                          ),
+                          Text(
+                            path,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.monoLabel(
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: preview.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        '读取失败：$e',
+                        style: text.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  data: (value) {
+                    if (value.bytes != null) {
+                      if (value.mediaType != null &&
+                          value.mediaType!.startsWith('image/')) {
+                        return InteractiveViewer(
+                          maxScale: 5,
+                          child: Center(
+                            child: Image.memory(
+                              value.bytes!,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        );
+                      }
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            value.note ?? '二进制文件，暂不支持预览。',
+                            style: text.bodySmall?.copyWith(
+                              color: colors.textTertiary,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      );
+                    }
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: colors.codeWellBg,
+                              borderRadius: BorderRadius.circular(AppShape.md),
+                              border: Border.all(color: colors.codeWellBorder),
+                            ),
+                            child: SelectionArea(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(
+                                    value.text ?? '',
+                                    style: AppType.monoSmall(
+                                      color: colors.codeWellFg,
+                                    ).copyWith(height: 1.5),
+                                  ),
+                                  if (value.note != null) ...[
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      value.note!,
+                                      style: text.labelSmall?.copyWith(
+                                        color: colors.textDisabled,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

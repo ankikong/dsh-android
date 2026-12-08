@@ -1,0 +1,232 @@
+# dsh-android 架构
+
+## 0. 一页全貌
+
+```text
+┌──────────────────────────── Android（Flutter）────────────────────────────┐
+│ main.dart → DshAndroidApp(MaterialApp, 固定 zh_CN)                       │
+│   RootGate                                                               │
+│     ├─ 无活动主机 → WelcomePage（域名 + token）                           │
+│     └─ 有主机     → HomeShell                                            │
+│                        ├─ SessionsDrawer（会话列表/搜索/新建/主机切换）   │
+│                        ├─ ChatPage（转录、输入、审批、提问、模型）         │
+│                        └─ 二级页：文件、终端、工作区、设置               │
+│                                                                          │
+│  Riverpod Notifier（无 codegen）                                          │
+│    HostsController ──> ConnectionManager ──> DshClient ──┐               │
+│    SessionsController <── hostEvents / session/list       │ HTTP + WS    │
+│    ChatController(sessionId) <── client.watch()           │               │
+│    FilesController / TerminalController <── client.*      │               │
+└────────────────────────────────────────────────────────────┼───────────┘
+                                                             │
+                                              ┌──────────────▼────────────┐
+                                              │ 远程 dsh web（HTTPS/WSS） │
+                                              │ --trusted-host <域名>     │
+                                              └───────────────────────────┘
+```
+
+只支持一种 Host：用户填写的 `dsh web` 地址。不存在本机引擎、SSH、中继或扫码路径。
+
+## 1. 目录
+
+```text
+lib/
+  main.dart                 入口：绑定、edge-to-edge、ProviderScope
+  app.dart                  MaterialApp、主题、固定中文 locale、RootGate
+  client/
+    web_host.dart           WebHost 模型、地址/token 解析与规范化
+    host_store.dart         主机列表（prefs）+ SecretStore（secure storage）
+    connection.dart         WebHostConnector：cookie→token、错误映射、cookie 回写
+  state/
+    hosts.dart              主机列表/当前主机（HostsController）
+    connection.dart         ConnectionController：唯一持有 DshClient
+    sessions.dart           会话目录、归档/置顶集合、hostEvents 合并
+    chat.dart               单会话转录：watch + ChatTranscript + 发送/审批/模型
+    files.dart              工作区目录浏览 + 文本/图片预览
+    terminal.dart           PTY attach、快照/输出帧、xterm 模型
+    models.dart             模型目录（含 models/catalog 404 回退）
+    settings.dart           外观偏好
+  ui/
+    theme/                  移植的 dsh-Go 设计令牌（配色/字体/圆角/玻璃/动效）
+    common/                 通用组件（背景/玻璃卡/格式/返回）
+    hosts/                  欢迎页、主机表单、编辑页、连接错误页
+    shell/                  RootGate、HomeShell、会话抽屉/大屏侧栏
+    chat/                   ChatPage、消息行、Markdown、输入框、审批/提问、模型面板
+    session/                会话操作弹层
+    files/ terminal/ workspace/ settings/
+third_party/dsh_client/     纯 Dart DSH 客户端（vendor）
+tool/                       probe/chat_probe、engine Maven 仓、构建脚本
+docs/                       PLAN/ARCHITECTURE/FEATURES/BUILD/TESTING/MAINTENANCE/ADR
+third_party/dsh_client/     纯 Dart DSH 客户端（vendor）
+assets/fonts/               JetBrains Mono、DshIcons（dsh-Go 的图标子集）
+docs/                       PLAN / ARCHITECTURE / FEATURES / UI_REFERENCE
+```
+
+依赖方向：`ui/` → `state/` → `client/` → `third_party/dsh_client`。`client/` 不 import Flutter；
+`state/` 不 import `ui/`（入口与主题除外）。所有跨页状态放 `state/`。
+
+## 2. 连接
+
+### 2.1 WebHost
+
+```dart
+class WebHost {
+  final String id;      // web-<8 hex>
+  final String name;    // 用户命名，默认 host
+  final Uri baseUri;    // 规范化：scheme+host+port+path，无尾斜杠/query/fragment
+  final bool hasToken;  // token 在 secure storage，不在模型里
+  final DateTime lastUsedAt;
+}
+```
+
+地址解析接受：
+
+- `https://dsh.example.com`
+- `https://dsh.example.com/?token=...`（保留地址，取出 token）
+- `dsh web: https://dsh.example.com/?token=...`（整行粘贴）
+
+规则：`http` 仅允许 loopback（`127.0.0.1`/`localhost`/`::1`）；非 loopback 必须 `https`；
+拒绝 userinfo、非 http(s)、空 host。规范化去尾斜杠，保留 mount path。
+
+### 2.2 凭据
+
+| 凭据 | 存储 | 生命周期 | 用途 |
+|---|---|---|---|
+| launch token | secure storage `host.<id>.token` | 由 Host 决定，可能每次重启变化 | 首次登录 / cookie 失效时重登 |
+| session cookie | secure storage `host.<id>.cookie`（JSON） | 默认 30 天，绑定 authority | 日常连接，避免重复贴 token |
+
+连接顺序：加载 cookie → `DshClient.connect(baseUri, cookie, startMux: false)` → `login(token)` 仅在
+无 cookie/401 时 → 等 mux ready。登录成功后把 `client.connection.cookie` 写回 secure storage。
+cookie 的 authority 与当前 `baseUri.authority` 不一致时直接丢弃并尝试 token。
+
+### 2.3 状态机
+
+```text
+disconnected ──connect()──> connecting ──ok──> connected
+      ▲                         │                │
+      │                         └─fail─> failed   │ mux 断开
+      │                                          ▼
+      └──────────── close()/切换主机 ────── reconnecting ──ok──> connected
+                                                   │ 401/403
+                                                   ▼
+                                                needsPairing
+```
+
+- `ConnectionManager` 是唯一持有 `DshClient` 的对象；切换主机先 `close()` 旧 client。
+- `DshMux` 自带退避重连；UI 只展示状态，不重复建 client。
+- 401/403 标记 `needsPairing`，打开主机表单并保留地址，要求重新贴 token。
+- 错误统一映射为中文可行动文案：token 被拒、Host 围栏（`--trusted-host`）、404、网络不可达、证书问题、超时。
+
+## 3. 会话
+
+`SessionsController`：
+
+- 首屏 `client.listSessions()`；订阅 `client.hostEvents`，对 `SessionAdded/Updated/Status` 等增量更新。
+- 主机切换：`HostsController.select/remove/update` 只改 active 主机；`RootGate` 监听 active 主机并清空
+  `selectedSessionProvider`，连接层按 `(id, url)` 重建 `DshClient`，不同主机的 token/cookie 按 host id 隔离；主机列表当前项置顶，其余按 `lastUsedAt` 倒序。
+- `client.watchWorkspaces()` 获取归档集合与工作区；`SessionSummary.isSubagent` 的会话折叠到父会话。
+- 排序：最近更新优先；运行中置顶（与 dsh-Go 一致）。目录筛选来自 `SessionSummary.cwd` 的
+  最后一段（`sessionDirectories`），选择后对普通/归档列表同时生效，新建会话默认使用该 cwd。
+- 新建：`client.createSession(workspaceId|cwd)`；随后选中并打开聊天页。
+- 重命名/归档/删除：以 Host 返回值为准；失败显示错误，不乐观改本地唯一状态。
+
+## 4. 聊天
+
+### 4.1 数据
+
+`ChatController`（`NotifierProvider.autoDispose.family<ChatState, String>`）：
+
+```dart
+final transcript = ChatTranscript();
+StreamSubscription<DshEvent> sub;
+```
+
+- `client.watch(sessionId, options: WatchOptions(activate: true, ...))`。
+- 每个事件 `transcript.apply(event)`；`state = state.from(transcript, ...)`。
+- `ChatTranscript` 已处理：durable seq 合并、assistant-stream 草稿、工具调用状态、审批/提问、历史 `hasMore`、
+  running 推导、turn traces、todos、goal。UI 只消费 `items` 和 pending 集合。
+- 重连由 `watch()` 内部处理；收到 `SessionSnapshotEvent` 时整体替换而不追加。
+- 历史分页：`client.history(sessionId, beforeSeq: transcript.oldestSeq)`。
+
+### 4.2 发送
+
+```text
+输入 → 附件先 uploadFile(sessionId, bytes) 得 receiptIds
+     → client.prompt(sessionId, text, images, fileReceiptIds, mode)
+     → 立即插入本地 optimistic user 气泡（requestId 对应）
+     → Host 的 user/message 到达后由 transcript 去重/替换
+```
+
+- 运行中发送：默认 `PromptMode.queue`；长按/开关切 `steer`。
+- 停止：`client.cancel(sessionId)`，以 `turn/end(aborted)` 为准。
+- 草稿：按 `hostId/sessionId` 存 prefs；切换会话恢复。
+
+### 4.3 审批与提问
+
+- 从 `ChatTranscript.pendingApprovals/pendingQuestions` 渲染卡片。
+- 审批：`respondApproval(request, decision)`。`allowOnce` = `allowed-once`（仅本次）；
+  `reject` = `rejected`；`pass` 的 wire 是 `{kind:'next'}`，表示**把回答权让给其他客户端/下一个应答者**，
+  不是永久允许。界面文案必须按这个语义写。
+- 提问：`answerQuestion(request, answers)`；超时/拒绝走 `rejectQuestion`。
+- 只有当前 `$events` generation 的 owner 能应答；失败显示「已被其他客户端处理」。
+
+### 4.4 模型
+
+`client.listModels()` → 按 provider 分组面板；`client.setModel(sessionId, ...)`。
+模型选择在会话级，`SessionProjections.nextModel` 是当前值。
+
+## 5. 文件 / 工作区 / 终端
+
+- **工作区**：`client.listWorkspaces()` / `watchWorkspaces()`；切换只影响新建会话的默认绑定。
+- **文件**：`workspaceFiles/list` → `DshWorkspaceListing`（`lib/state/files.dart`）；
+  文本用 `readWorkspaceText`，图片/二进制用 `readWorkspaceWindow`。上传**附件到会话**用
+  `client.uploadFile` 拿 receipt 再 prompt；普通 HTTP 直连**不支持** `uploadWorkspaceFile`
+  （只有 `WorkspaceUploadCarrier` 隧道支持），不要把它当工作区上传。
+- **终端**：`listTerminals` → 没有运行中的就 `createTerminal` → `attachTerminal`。
+  第一帧 `TerminalSnapshot.screen` 写入新的 xterm `Terminal`；后续 `TerminalOutput` 直接写模型；
+  `TerminalStatus` 更新 info/writable；`onOutput` → `attachment.write`，`onResize` → `attachment.resize`。
+  离开页面只 detach，PTY 仍在主机运行（`lib/state/terminal.dart`）。
+- **删除会话**：stock `dsh web` 没有 `session/delete`。只有装了 dsh-go bridge 的 Host 才支持
+  `supportsSessionDeletion()` + `POST /dsh-go/v1/sessions/delete`；不支持时只提供归档，
+  绝不把“删除”静默降级成归档。
+- **终端**：`client.openTerminal(...)` / `terminal` API 建立 PTY 通道；UI 用 `xterm` 渲染，
+  输入/尺寸/resize 走同一通道；断开时提示并可重开。
+- Host 能力缺失（404/未实现）时显示明确空态，不伪造成功。
+
+## 6. UI 系统
+
+- 设计令牌移植自 dsh-Go：`DshPalette`、`AppAccent`（默认雾蓝）、`DshSurfaces`、`DshColors`、
+  `AppType`、圆角/方圆形、玻璃、动效曲线。
+- 单主题：`ThemeData` 亮/暗两套，`themeMode` 三态；语言固定 `zh_CN`。
+- 字体：系统无衬线 + 打包 JetBrains Mono（代码）+ DshIcons（图标）。
+- 页面：`Scaffold` + 自定义背景渐变；一级页 HomeShell；二级页统一 `AppPage` 风格（圆角返回、标题）。
+- 自适应：<840dp 抽屉/全屏二级页；≥840dp 侧栏常驻 + 内容分栏。
+- 无障碍：触控目标 ≥44dp、语义标签、对比度 ≥4.5（正文）。
+
+## 7. 错误、日志与隐私
+
+- 不记录/回显 token、cookie、完整 URL query。
+- 连接失败保留可执行原因：检查地址、`--trusted-host`、token 是否最新、证书是否可信。
+- 全局错误边界：FlutterError/平台错误写入内存环形日志（仅本机），设置页可查看最近 50 条（脱敏）。
+- 删除主机时同时删除 secure storage 中的 token/cookie。
+
+## 8. 测试
+
+- **单元**：地址/token 解析（7）、主机/凭据存取（4）、连接错误映射/cookie 回退（7）、会话排序（2）。
+- **Widget**：用户气泡、Markdown、工具展开、审批卡、输入框空态（5）。
+- **协议/真机**：`tool/probe.dart` + `tool/chat_probe.dart` 对临时 `dsh web` 跑登录、会话、watch、prompt；
+  Redmi Note 5 真机验证文件与终端。详见 `docs/TESTING.md`。
+- **构建**：`flutter analyze`、`flutter test`（64 项）、`tool/build_apk.sh`（debug + release）。
+
+## 9. 当前实现状态（2026-12-08）
+
+- 核心链路已通：配对、cookie 免 token（2s 重连）、会话列表/新建、聊天 watch/发送/错误卡、文件列表/
+  图片预览、终端 `pwd`。
+- 待补：真实模型流式（需要 Host 的 provider key）、审批/提问真实 waterfall、停止/附件真机、草稿持久化、
+  大屏自适应、长会话性能、release 签名。
+- 构建链见 `docs/BUILD.md`：AGP 9 兼容钉版 + 本地 engine Maven 仓。
+
+## 10. 非目标实现说明
+
+不做 i18n：不存在 locale provider/ARB；所有文案为中文常量。保留 `flutter_localizations` 仅为
+Material 组件（日期/选择器）中文，`supportedLocales` 固定 `zh_CN`。

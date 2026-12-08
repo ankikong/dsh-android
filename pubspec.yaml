@@ -1,0 +1,67 @@
+name: dsh_android
+description: "Remote-only DeepSeek Harness client"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 固定中文 Material 组件文案（不是应用 i18n）。应用自身文案全部是中文常量。
+  flutter_localizations:
+    sdk: flutter
+
+  flutter_riverpod: ^3.4.3
+  shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+
+  # 聊天渲染
+  gpt_markdown: ^1.4.0
+
+  # 文件选择、外链/分享、终端
+  file_picker: ^13.1.0
+  url_launcher: ^6.3.3
+  xterm: ^4.0.0
+
+  # 纯 Dart DSH 客户端（dsh-Go vendor）
+  dsh_client:
+    path: third_party/dsh_client
+
+dependency_overrides:
+  # 2.5.x 起 Android 实现改用 package:jni；jni 1.2.1 在 AGP 9 下编译失败。
+  # 本 app 不需要 JNI 版实现，钉在最后一个纯 Pigeon 版本。
+  shared_preferences_android: 2.4.28
+  # path_provider_android 2.3.x 也改用 jni；本 app 不需要 JNI 路径。
+  path_provider_android: 2.2.17
+  # 6.3.35 的 Kotlin 源码用了 core-ktx 的 toUri，但插件只声明了 core；
+  # 6.3.33 用 Uri.parse，避免给插件子工程打补丁。
+  url_launcher_android: 6.3.33
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  fonts:
+    - family: DshIcons
+      fonts:
+        - asset: assets/fonts/DshIcons.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Italic.ttf
+          style: italic
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+
+  assets:
+    - assets/fonts/OFL.txt
+    - assets/licenses/THIRD_PARTY_NOTICES.md
+    - assets/licenses/DEEPSEEK_WEB_FRONTEND_LICENSE

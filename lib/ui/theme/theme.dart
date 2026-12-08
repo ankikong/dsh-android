@@ -1,0 +1,20 @@
+/// 主题层统一出口。
+library;
+
+export 'accent.dart';
+export 'app_icons.dart';
+export 'app_theme.dart';
+export 'glass.dart';
+export 'highlight_theme.dart';
+export 'ink_glow.dart';
+export 'motion.dart';
+export 'oklch.dart';
+export 'page_transitions.dart';
+export 'palette.dart';
+export 'selection_chrome.dart';
+export 'semantic_colors.dart';
+export 'shapes.dart';
+export 'squircle.dart';
+export 'surfaces.dart';
+export 'theme_reveal.dart';
+export 'typography.dart';
