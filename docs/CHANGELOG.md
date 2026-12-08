@@ -31,6 +31,7 @@
   同一提交的本地包与 CI 包同号，可以互相覆盖安装。
 - release 改用固定 keystore 签名（CI 从 Secrets 还原，本地走 `android/key.properties`）；debug 包加 `.debug`
   后缀，和发布包共存、互不覆盖；签名 Secrets 放在 `release` environment 下，只有 main 的 workflow 能读到。
+- 发布工作流不再手填 tag：由 `pubspec.yaml` 的版本推导 `vX.Y.Z` 并自动创建，Run workflow 即可发版。
 - 新增通知开关、状态栏保活前台服务、后台失败/审批/提问提醒；
 - 新增 Goal/Todo 双条与详情、待办清单展开；已完成 Goal 不显示；子代理工具行可打开子会话，子代理页可返回主会话。
 - 等待提示改为精确的 `waitingForFirstToken`：无首 token 才显示，任务结束/首 token 到达立即消失。

@@ -2,14 +2,10 @@ name: Release APK
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag name (e.g. v1.0.0); the tag is created from the selected commit'
-        required: true
-        type: string
 
 concurrency:
-  group: release-${{ inputs.tag }}
+  # 发布串行执行；tag 由 pubspec 推导，进不了 group 表达式。
+  group: release
   cancel-in-progress: false
 
 permissions:
@@ -23,7 +19,6 @@ jobs:
     timeout-minutes: 60
     env:
       PUB_HOSTED_URL: https://pub.dev
-      TAG: ${{ inputs.tag }}
 
     steps:
       - name: Checkout
@@ -31,26 +26,30 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate tag
+      - name: Resolve version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-            echo "Invalid tag: $TAG" >&2
-            echo "Use letters, digits, dot, underscore or dash; no slash." >&2
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag already exists: $TAG" >&2
-            exit 1
-          fi
           PKG_VERSION=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1)
           PKG_NAME="${PKG_VERSION%%+*}"
-          if [[ "${TAG#v}" != "$PKG_NAME" ]]; then
-            echo "Tag $TAG does not match pubspec.yaml version: $PKG_VERSION" >&2
-            echo "Bump pubspec.yaml version (name + build number) and commit before running." >&2
+          PKG_BUILD="${PKG_VERSION##*+}"
+          if [[ "$PKG_BUILD" == "$PKG_VERSION" ]]; then
+            echo "pubspec.yaml version 缺少 build number：$PKG_VERSION（应写成 X.Y.Z+N）" >&2
             exit 1
           fi
+          if [[ ! "$PKG_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "pubspec.yaml version 不是 X.Y.Z 形式：$PKG_VERSION" >&2
+            exit 1
+          fi
+          TAG="v$PKG_NAME"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "Tag already exists: $TAG" >&2
+            echo "Bump pubspec.yaml version (name and/or build number) before releasing again." >&2
+            exit 1
+          fi
+          echo "version=$PKG_VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Set up Java
@@ -153,7 +152,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dsh-android-${{ inputs.tag }}
+          name: dsh-android-${{ steps.version.outputs.tag }}
           path: release-assets/*
           if-no-files-found: error
 
@@ -169,8 +168,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag }}
-          name: ${{ inputs.tag }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
           files: release-assets/*
           generate_release_notes: true
           fail_on_unmatched_files: true

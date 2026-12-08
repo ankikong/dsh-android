@@ -10,12 +10,12 @@
 |---|---|
 | APK `versionName` | `X.Y.Z` |
 | APK `versionCode` | `N` |
-| Git tag | 必须是 `vX.Y.Z`，工作流会校验 |
+| Git tag | `vX.Y.Z`，工作流自动推导并创建，不需要手填 |
 
 这样同一个提交上，本地 `tool/build_apk.sh --release` 和 CI 编出来的 `versionCode` 完全相同，互相覆盖安装不会降级
 （Android 只拒绝更小的 versionCode，同号允许覆盖）。
 
-发版步骤：把 `version` 的 `N` 加一（需要时同时改 `X.Y.Z`）→ 提交 → 运行工作流 → 填入 `vX.Y.Z`。
+发版步骤：把 `version` 的 `N` 加一（需要时同时改 `X.Y.Z`）→ 提交 → 运行工作流。tag 由 pubspec 推导，不再手填。
 `N` 的上限：Google Play 2100000000，Android 平台 2147483647；侧载只需要保证单调递增。
 
 ## 首次配置：签名
@@ -64,9 +64,8 @@ GitHub → Actions → **Release APK** → **Run workflow**：
 
 - 分支选 `main`（`workflow_dispatch` 用的是所选 ref 上的工作流文件，版本号必须已经提交；
   `release` environment 只允许 `main` 部署，选别的分支会在环境门禁处失败）
-- `tag` 填目标 tag，例如 `v1.1.0`，必须与 `pubspec.yaml` 的 `version` 名一致
-- 只能使用字母/数字/`.`/`_`/`-`，不能带 `/`
-- 同名 tag 已存在时工作流会直接失败
+- 不需要填 tag：工作流读取 `pubspec.yaml` 的 `version: X.Y.Z+N`，自动推导出 `vX.Y.Z`
+- 推导出的 tag 已存在时工作流会直接失败，说明版本号还没改
 
 工作流以**所选提交**为发布点。
 
@@ -75,7 +74,7 @@ GitHub → Actions → **Release APK** → **Run workflow**：
 
 ## 流程
 
-1. 校验 tag 格式、是否已存在、是否与 `pubspec.yaml` 的版本一致
+1. 读取 `pubspec.yaml` 版本，推导 `vX.Y.Z`，检查 tag 是否已存在
 2. 安装 JDK 21、Android SDK 35/36、NDK 28.2.13676358、Flutter 3.47.7
 3. 从 Secrets 还原 release keystore
 4. `tool/build_apk.sh --release --both`（版本号取自 pubspec，不覆盖）
@@ -93,8 +92,8 @@ GitHub → Actions → **Release APK** → **Run workflow**：
 ## 注意
 
 - 换 keystore 等于换证书：已装用户必须卸载重装，发布后不要更换。
-- 如果构建失败，tag 不会创建，可以直接修复后重跑同 tag。
-- 如果 tag 已推送但 Release 上传失败，需要删除远端 tag/Release 后重跑，或换新 tag。
+- 如果构建失败，tag 不会创建，可以直接修复后重跑（版本号不用动）。
+- 如果 tag 已推送但 Release 上传失败，需要删除远端 tag/Release 后重跑，或改版本号发新 tag。
 - 工作流使用 `GITHUB_TOKEN`，仓库 Settings → Actions → General 需允许 workflow 写 contents。
 - 版本只能往前走：从旧提交编出的包装到已升级的设备上会因 versionCode 更小而失败，这是预期行为。
 
