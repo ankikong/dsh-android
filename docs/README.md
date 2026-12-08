@@ -15,6 +15,7 @@
 | 7 | [TESTING.md](TESTING.md) | 提交前；新增功能时 |
 | 8 | [MAINTENANCE.md](MAINTENANCE.md) | 升级 dsh_client/DSH、加功能、排查回归 |
 | 9 | [CHANGELOG.md](CHANGELOG.md) | 每次可感知改动同步记录 |
+| 10 | [RELEASE.md](RELEASE.md) | 打 tag、发 GitHub Release、查发布产物 |
 
 ## 文档所有权
 
@@ -43,6 +44,7 @@ docs/
   TESTING.md           测试金字塔、命令、夹具
   MAINTENANCE.md       维护契约、升级步骤、扩展配方
   CHANGELOG.md         用户可感知变更
+  RELEASE.md           GitHub Actions 打 tag / 发布 APK
   adr/                 架构决策记录
   templates/           新 ADR / 新功能规格模板
 ```

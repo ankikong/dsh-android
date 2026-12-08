@@ -16,6 +16,7 @@
   输入法收起时输入框折叠并隐藏权限；聊天滚动接近底部不再吸附。
 - 工具详情：bash 折叠摘要用 description，展开显示命令+超时；read_image 展开显示缩略图并可全屏；等待首 token 显示「等待模型响应…」。
 - 折叠：用户提示词永不折进完成轮过程；输入框未聚焦时收成单行（＋/提示/圆环/发送），只在主动点击时展开并聚焦。
+- 新增 GitHub Actions 发布工作流：输入 tag 自动打 tag、构建通用/arm64 APK 并上传 Release。
 - 启动图标换成 DeepSeek Harness PWA 图标（icon-512），并补充 MIT 声明。
 - 构建：`tool/build_apk.sh` + `tool/flutter_engine_repo.py`；钉住 3 个 AGP 9 不兼容的 Android 实现包。
 - 文档体系：BUILD / TESTING / MAINTENANCE / ADR / 截图 / API_COOKBOOK / UI_REFERENCE。
@@ -30,6 +31,7 @@
   输入法收起时输入框折叠并隐藏权限；聊天滚动接近底部不再吸附。
 - 工具详情：bash 折叠摘要用 description，展开显示命令+超时；read_image 展开显示缩略图并可全屏；等待首 token 显示「等待模型响应…」。
 - 折叠：用户提示词永不折进完成轮过程；输入框未聚焦时收成单行（＋/提示/圆环/发送），只在主动点击时展开并聚焦。
+- 新增 GitHub Actions 发布工作流：输入 tag 自动打 tag、构建通用/arm64 APK 并上传 Release。
 - 启动图标换成 DeepSeek Harness PWA 图标（icon-512），并补充 MIT 声明。
 - 构建：`tool/build_apk.sh` 新增 `--arm64` / `--both`，可同时产出通用 APK 和仅 arm64-v8a APK。
 - 权限：会话权限 chip + 只读/工作区修改/完全权限弹层；上下文圆环与 token 明细弹层；每轮最终回答下加「步数 · 耗时」工具栏（复制/选择文本复制）；修复返回页面后输入框自动聚焦。
