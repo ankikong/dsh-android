@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给后续接手这个仓库的 AI/人：先读 [docs/README.md](docs/README.md)，再按任务读对应文档。
+给后续接手这个仓库的 AI/人：先读 [docs/README.md](docs/README.md)，再按任务读对应文档。复杂改动或不确定从哪下手时，先加载项目 skill [.dsh/skills/dsh-android-dev/SKILL.md](.dsh/skills/dsh-android-dev/SKILL.md)（DSH 按项目根自动发现）。
 
 ## 硬规则
 
