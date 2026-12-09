@@ -55,7 +55,7 @@ state/ 不 import ui/
 ## 6. 文案与视觉
 
 - 中文单语，不引入 ARB/locale 切换；Material 组件固定 `zh_CN`。
-- 文案写在 widget 内或 `lib/ui/common/strings.dart`（仅跨页复用）；错误文案必须说“下一步做什么”。
+- 文案就近写在 widget 内；跨页复用的格式化放 `lib/ui/common/format.dart`（相对时间、字节、`maskSecrets`），不要另建 `strings.dart`。错误文案必须说“下一步做什么”。
 - 颜色/圆角/间距从 `lib/ui/theme` 取；新令牌先加主题，再改页面。
 - 视觉改动对照 `UI_REFERENCE.md` 的“必须一致”清单。
 
@@ -73,4 +73,3 @@ state/ 不 import ui/
     `lib/state/models.dart` 已做回退，升级时用 `tool/probe.dart` 复测。
 - 远程 Web 插件 UI（任意 React 组件）不可原生复刻；只渲染 `ChatTranscript` 与约定的声明式卡片。
 - 文件/终端能力取决于 Host 版本与插件；缺失时给明确空态。
-

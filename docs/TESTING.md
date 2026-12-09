@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 单元 | `test/client/`, `test/state/` | 解析、映射、纯状态机 | 网络、插件 |
 | Widget | `test/ui/` | 页面结构、输入校验、空/错态、交互回调 | 真实 HTTP/WS |
-| 协议 | `test/integration/` | fake Host / 录制帧，登录→列表→watch→prompt | 真机专属能力 |
+| 协议 | `tool/*_probe.dart` | 临时 Host / mock provider：登录→列表→watch→prompt→审批/提问 | 真机专属能力 |
 | 真机 | 手动清单 | 真实 `dsh web`、TLS、断网、长会话、文件、终端 | CI |
 
 ## 2. 命令
@@ -23,7 +23,7 @@ flutter pub get
 flutter analyze
 flutter test
 flutter test test/client/web_host_test.dart   # 单文件
-flutter build apk --debug                     # 构建底线
+tool/build_apk.sh                             # 构建底线；不要直接用 flutter build 拉 engine
 ```
 
 Android SDK 用户级安装：
@@ -37,8 +37,8 @@ flutter doctor
 ## 3. 测试基建约定
 
 - `ProviderScope` 覆盖 `sharedPreferencesProvider`（`SharedPreferences.setMockInitialValues`）和 `hostStoreProvider`（内存实现）——不在测试里碰真实 Keystore。
-- `dshClientFactoryProvider` 允许注入 fake client；连接层测试不建真 socket。
-- Widget 测试固定 `MediaQuery` 尺寸：手机 390×844、平板 1024×768。
+- `dshConnectProvider` 允许注入 fake client；连接层测试不建真 socket。
+- Widget 测试默认 surface 800×600；布局依赖宽度时显式设 `tester.view.physicalSize` 并 `addTearDown(tester.view.reset)`（例：`test/ui/host_switcher_test.dart` 用 1200×2400、dpr 3）。手机 390×844、平板 1024×768 是人工验收基准，不是统一夹具。
 - 时间相关断言用固定 `DateTime`/可控 clock，不 `sleep`。
 
 ## 4. 真机验收清单

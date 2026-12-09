@@ -33,6 +33,7 @@
 lib/
   main.dart                 入口：绑定、edge-to-edge、ProviderScope
   app.dart                  MaterialApp、主题、固定中文 locale、RootGate
+  app_info.dart             应用显示名（应用内不维护版本号）
   client/
     web_host.dart           WebHost 模型、地址/token 解析与规范化
     host_store.dart         主机列表（prefs）+ SecretStore（secure storage）
@@ -40,26 +41,34 @@ lib/
   state/
     hosts.dart              主机列表/当前主机（HostsController）
     connection.dart         ConnectionController：唯一持有 DshClient
-    sessions.dart           会话目录、归档/置顶集合、hostEvents 合并
+    sessions.dart           会话目录、归档集合、选择与目录筛选
     chat.dart               单会话转录：watch + ChatTranscript + 发送/审批/模型
     files.dart              工作区目录浏览 + 文本/图片预览
     terminal.dart           PTY attach、快照/输出帧、xterm 模型
     models.dart             模型目录（含 models/catalog 404 回退）
+    agent_presets.dart      Agent 预设（模式）与内置中文名
+    commands.dart           斜杠命令目录
+    drafts.dart             按「主机 + 会话」保存草稿
+    attachments.dart        工具结果里的 durable 图片
+    notifications.dart      通知 / 前台保活设置
+    usage.dart              用量与上下文压力折叠
     settings.dart           外观偏好
   ui/
     theme/                  移植的 dsh-Go 设计令牌（配色/字体/圆角/玻璃/动效）
     common/                 通用组件（背景/玻璃卡/格式/返回）
     hosts/                  欢迎页、主机表单、编辑页、连接错误页
-    shell/                  RootGate、HomeShell、会话抽屉/大屏侧栏
-    chat/                   ChatPage、消息行、Markdown、输入框、审批/提问、模型面板
-    session/                会话操作弹层
-    files/ terminal/ workspace/ settings/
+    shell/                  RootGate、HomeShell、会话抽屉/大屏侧栏、通知监听
+    chat/                   ChatPage、条目折叠、消息行、Markdown、输入框、审批/提问、模型/模式、交付卡
+    session/                会话操作弹层、工作区选择
+    files/                  文件浏览、预览、下载/打开
+    terminal/               xterm 终端页
+    workspace/              工作区管理页
+    settings/               设置、关于/许可
 third_party/dsh_client/     纯 Dart DSH 客户端（vendor）
-tool/                       probe/chat_probe、engine Maven 仓、构建脚本
-docs/                       PLAN/ARCHITECTURE/FEATURES/BUILD/TESTING/MAINTENANCE/ADR
-third_party/dsh_client/     纯 Dart DSH 客户端（vendor）
+tool/                       probe/mock/inspect 探针、engine Maven 仓、构建脚本
+test/                       client/state/ui 测试
+docs/                       PLAN/ARCHITECTURE/FEATURES/UI_REFERENCE/BUILD/TESTING/MAINTENANCE/RELEASE/CHANGELOG/ADR
 assets/fonts/               JetBrains Mono、DshIcons（dsh-Go 的图标子集）
-docs/                       PLAN / ARCHITECTURE / FEATURES / UI_REFERENCE
 ```
 
 依赖方向：`ui/` → `state/` → `client/` → `third_party/dsh_client`。`client/` 不 import Flutter；
@@ -217,7 +226,8 @@ ModelCatalog.defaultSelection`：新建会话第一次请求前投影为空，�
 
 ## 5. 文件 / 工作区 / 终端
 
-- **工作区**：`client.listWorkspaces()` / `watchWorkspaces()`；切换只影响新建会话的默认绑定。
+- **工作区**：`client.watchWorkspaces()` 的首帧 `WorkspaceBaseline` 提供工作区与归档集合；**没有**
+  `listWorkspaces()`。切换只影响新建会话的默认绑定；管理页在 `lib/ui/workspace/workspaces_page.dart`。
 - **文件**：`workspaceFiles/list` → `DshWorkspaceListing`（`lib/state/files.dart`）；
   文本用 `readWorkspaceText`，图片/二进制用 `readWorkspaceWindow`。上传**附件到会话**用
   `client.uploadFile` 拿 receipt 再 prompt；普通 HTTP 直连**不支持** `uploadWorkspaceFile`
@@ -236,8 +246,6 @@ ModelCatalog.defaultSelection`：新建会话第一次请求前投影为空，�
 - **删除会话**：stock `dsh web` 没有 `session/delete`。只有装了 dsh-go bridge 的 Host 才支持
   `supportsSessionDeletion()` + `POST /dsh-go/v1/sessions/delete`；不支持时只提供归档，
   绝不把“删除”静默降级成归档。
-- **终端**：`client.openTerminal(...)` / `terminal` API 建立 PTY 通道；UI 用 `xterm` 渲染，
-  输入/尺寸/resize 走同一通道；断开时提示并可重开。
 - Host 能力缺失（404/未实现）时显示明确空态，不伪造成功。
 
 ## 6. UI 系统
@@ -254,23 +262,21 @@ ModelCatalog.defaultSelection`：新建会话第一次请求前投影为空，�
 
 - 不记录/回显 token、cookie、完整 URL query。
 - 连接失败保留可执行原因：检查地址、`--trusted-host`、token 是否最新、证书是否可信。
-- 全局错误边界：FlutterError/平台错误写入内存环形日志（仅本机），设置页可查看最近 50 条（脱敏）。
+- 当前没有全局错误边界/错误日志页；异常由各页面错误态呈现。若后续新增，必须只存本机、脱敏、限制条数，并先补 `FEATURES` 验收。
 - 删除主机时同时删除 secure storage 中的 token/cookie。
 
 ## 8. 测试
 
-- **单元**：地址/token 解析（7）、主机/凭据存取（4）、连接错误映射/cookie 回退（7）、会话排序（2）。
-- **Widget**：用户气泡、Markdown、工具展开、审批卡、输入框空态（5）。
-- **协议/真机**：`tool/probe.dart` + `tool/chat_probe.dart` 对临时 `dsh web` 跑登录、会话、watch、prompt；
-  Redmi Note 5 真机验证文件与终端。详见 `docs/TESTING.md`。
-- **构建**：`flutter analyze`、`flutter test`（64 项）、`tool/build_apk.sh`（debug + release）。
+- **单元**：地址/token 解析、主机/凭据存取、连接错误映射/cookie 回退、会话排序、转录折叠。
+- **Widget**：用户气泡、Markdown、工具展开、审批卡、输入框、交付卡等。
+- **协议/真机**：`tool/probe.dart`、`tool/chat_probe.dart`、`tool/interaction_probe.dart` 对临时
+  `dsh web` / mock provider 跑登录、会话、watch、prompt、审批/提问；真机验证文件与终端。详见 `docs/TESTING.md`。
+- **构建**：`flutter analyze`、`flutter test`、`tool/build_apk.sh`（debug + release）。测试数量持续变化，以实际输出为准。
 
-## 9. 当前实现状态（2026-12-08）
+## 9. 当前实现状态（2026-12-09）
 
-- 核心链路已通：配对、cookie 免 token（2s 重连）、会话列表/新建、聊天 watch/发送/错误卡、文件列表/
-  图片预览、终端 `pwd`。
-- 待补：真实模型流式（需要 Host 的 provider key）、审批/提问真实 waterfall、停止/附件真机、草稿持久化、
-  大屏自适应、长会话性能、release 签名。
+- 核心链路已通：配对/cookie、会话列表/新建、聊天 watch/发送、审批/提问、文件预览、终端。
+- 后续增量与 WIP 以 `docs/FEATURES.md` 的状态列为准；本节不再维护逐项清单。
 - 构建链见 `docs/BUILD.md`：AGP 9 兼容钉版 + 本地 engine Maven 仓。
 
 ## 10. 非目标实现说明

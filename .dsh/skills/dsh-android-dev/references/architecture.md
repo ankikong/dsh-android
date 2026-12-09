@@ -122,20 +122,18 @@ grep -rn "package:dsh_android/ui\|\.\./ui/" lib/state
 - **新视觉令牌**：先加在 `lib/ui/theme/`，再改页面；不要先在页面写常量再倒推。
 - **新测试**：纯逻辑 `test/state` 或 `test/client`；widget `test/ui`；真 Host 验证用探针，不塞进 `flutter test`。
 
-## 6. 已知文档漂移（核对过）
+## 6. 文档漂移
 
-| 文档位置 | 文档说法 | 当前代码 |
-|---|---|---|
-| `docs/ARCHITECTURE.md` §1 目录树 | 缺 `state/agent_presets.dart`、`attachments.dart`、`commands.dart`、`drafts.dart`、`notifications.dart`、`usage.dart`，以及 `ui/chat/deliverables_card.dart` 等新文件；`third_party/dsh_client` 列了两次 | 以本文件 §2 为准 |
-| `docs/ARCHITECTURE.md` §8 | 测试 64 项 | 数量持续变化，以 `flutter test` 输出为准 |
-| `docs/TESTING.md` §1 | `test/integration/` | 目录不存在；协议验证在 `tool/*_probe.dart` |
-| `docs/TESTING.md` §3 | `dshClientFactoryProvider` | 实际是 `lib/state/connection.dart` 的 `dshConnectProvider` |
-| `docs/MAINTENANCE.md` §6 | `lib/ui/common/strings.dart` | 文件不存在；文案就近内联，跨页格式化在 `lib/ui/common/format.dart` |
-| `docs/FEATURES.md` | `F5.5` 出现多次 | 以实际清单为准，新增 ID 不要复用 |
-| `docs/UI_REFERENCE.md` | `app/lib/...` 路径 | 指向 dsh-Go 源码，不是本仓库；本仓库对应文件见 §2 |
+2026-12-10 已按代码修正一批历史漂移：
 
-发现新漂移时：改到相关段落就顺手修；至少不要照抄进新代码/新文档。
+- `docs/ARCHITECTURE.md`：补全目录树并去掉重复条目；删除不存在的 `listWorkspaces()`、`openTerminal()` 和未实现的全局错误边界；测试/状态不再写死数量。
+- `docs/TESTING.md`：用 `tool/*_probe.dart` 替代不存在的 `test/integration/`；改用 `dshConnectProvider`；纠正 Widget 尺寸夹具说明；构建命令改用 `tool/build_apk.sh`。
+- `docs/MAINTENANCE.md`：去掉不存在的 `lib/ui/common/strings.dart`。
+- `docs/FEATURES.md`：拆开重复的 F5.5（F5.5 通知 / F5.6 测试 / F5.7 发布），去掉固定测试数。
+- `AGENTS.md`：命令块补 `ANDROID_HOME` 默认值。
+
+最容易漂的仍是：API 名、目录/文件路径、测试数量、测试夹具、状态快照。再发现时按同样格式记一条，并在同一个提交里修文档；不要照抄旧路径/数字。
 
 ## 7. 最后核对
 
-2026-12-09 / `de41b9a`。地图变化时同提交更新。
+2026-12-10（代码状态 `de41b9a`）。地图或文档修正后同提交更新。

@@ -84,7 +84,7 @@ tool/build_apk.sh --release --both   # 通用 + arm64 都保留
 测试约定（细节见 `references/ui.md`）：
 
 - `SharedPreferences.setMockInitialValues({})` + 覆盖 `sharedPreferencesProvider`；不碰真偏好/Keystore。
-- 连接注入用 `lib/state/connection.dart` 的 `dshConnectProvider`（文档里的 `dshClientFactoryProvider` 已不存在）。
+- 连接注入用 `lib/state/connection.dart` 的 `dshConnectProvider`（旧文档里写的 `dshClientFactoryProvider` 已不适用）。
 - 时间断言用固定 `DateTime`，不 `sleep`；每个功能至少一条失败路径。
 - 测试数量持续增长，不把总数写进断言或文档。
 

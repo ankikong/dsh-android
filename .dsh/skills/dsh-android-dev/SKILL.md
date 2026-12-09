@@ -101,7 +101,7 @@ flutter --version    # 当前钉版 Flutter 3.47.7 / Dart 3.13.5；不一致先�
 7. **引入 i18n**：不做 ARB/l10n/语言切换；中文常量，`MaterialApp.locale` 固定 `zh_CN`。
 8. **凭据外泄**：token/cookie 只进 secure storage；日志/错误/文档不出现完整 query；展示旧内容用 `maskSecrets`（`lib/ui/common/format.dart`）。
 9. **误读协议语义**：`ApprovalDecision.pass` 不是永久允许；`readFile` 是流式回调；`uploadFile` 只是下一条 prompt 的附件 staging。详见 `references/protocol.md`。
-10. **照抄文档旧信息**：`test/integration/`、`dshClientFactoryProvider`、`strings.dart` 等在文档里出现过但当前不存在；先核对代码目录。
+10. **照抄旧信息**：目录/API 名、测试数量和测试夹具最容易过时；先核对代码与 `flutter test` 输出，发现文档与代码冲突时同提交修文档。
 
 ## 7. 提交前
 
@@ -120,11 +120,11 @@ git status --short
 
 | 文件 | 解决什么 |
 |---|---|
-| `references/architecture.md` | 当前模块地图、状态所有权、三条主数据流、已知文档漂移 |
+| `references/architecture.md` | 当前模块地图、状态所有权、三条主数据流、文档漂移的修正规则 |
 | `references/protocol.md` | `dsh_client` 调用位置、能力探测、协议坑、探针、升级流程 |
 | `references/ui.md` | 主题令牌入口、聊天渲染链、UI_REFERENCE 用法、widget 测试 |
 | `references/build-and-verify.md` | 环境、构建、钉版/签名、测试注入、mock 探针、真机清单 |
 
 ## 9. 维护本 skill
 
-最后核对：2026-12-09（代码状态 `de41b9a`）。代码地图、路径、命令、钉版变化时，在同一个提交里更新本 skill；不要复制 `docs/` 原文，只维护「路由 + 当前事实 + 差异」。
+最后核对：2026-12-10（代码状态 `de41b9a`）。代码地图、路径、命令、钉版变化时，在同一个提交里更新本 skill；不要复制 `docs/` 原文，只维护「路由 + 当前事实 + 差异」。

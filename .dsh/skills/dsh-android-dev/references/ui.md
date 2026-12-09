@@ -76,7 +76,7 @@ tester.view.devicePixelRatio = 3;
 addTearDown(tester.view.reset);
 ```
 
-- `docs/TESTING.md` 里的手机 390×844、平板 1024×768 是目标基准，不是现有统一夹具；宽度断点见 `lib/ui/shell/home_shell.dart`（840dp）。
+- `docs/TESTING.md` 把手机 390×844、平板 1024×768 定为人工验收基准，不是统一夹具；宽度断点见 `lib/ui/shell/home_shell.dart`（840dp）。
 - 不连真网络、不碰真 Keystore；没有 golden 基建，视觉回归靠真机/模拟器记录。
 
 ## 6. 常见错误

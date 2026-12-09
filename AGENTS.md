@@ -19,6 +19,7 @@
 ## 命令
 
 ```bash
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export PATH="$HOME/dev/flutter/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 flutter pub get
 flutter analyze

@@ -82,10 +82,10 @@
 | F5.1 | 外观：主题模式/配色/玻璃/动效 | 即时生效并持久化 | WIP（已实现，真机仅基础验证） |
 | F5.2 | 主机管理页 | 增删改切换 | WIP（名称编辑待加） |
 | F5.3 | 关于/许可 | 入口与页面可用 | DONE（关于页、开源许可页、第三方声明页；应用内不显示版本号，版本以安装包 versionName / Release tag 为准） |
-| F5.5 | 通知 / 状态栏保活 | 设置开关；失败/需确认/需回答通知；前台服务常驻 | DONE（Android 原生服务 + 设置开关；Kotlin 编译通过） |
 | F5.4 | 空态/错误/离线/骨架 | 全链路无死路 | WIP |
-| F5.5 | 单元/widget/协议测试 | analyze/test 全绿 | DONE（41 项） |
-| F5.6 | Release APK + README | 可安装、文档可复现 | DONE（release 使用固定 keystore 签名） |
+| F5.5 | 通知 / 状态栏保活 | 设置开关；失败/需确认/需回答通知；前台服务常驻 | DONE（Android 原生服务 + 设置开关；Kotlin 编译通过） |
+| F5.6 | 单元/widget/协议测试 | analyze/test 全绿 | DONE（全量 `flutter test` 通过；数量以实际输出为准） |
+| F5.7 | Release APK + README | 可安装、文档可复现 | DONE（release 使用固定 keystore 签名） |
 
 ## 明确不做（CUT）
 
