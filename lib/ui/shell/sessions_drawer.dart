@@ -88,7 +88,11 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
   Future<void> _pickDirectory() async {
     final sessions = ref.read(sessionsProvider).value ?? SessionsState.empty;
     final directories = sessionDirectories(sessions.all);
-    final current = ref.read(sessionDirectoryFilterProvider);
+    final preference = ref.read(sessionDirectoryFilterProvider);
+    final current = ref.read(activeSessionDirectoryFilterProvider);
+    final selectedId = ref.read(selectedSessionProvider);
+    final selected = selectedId == null ? null : sessions.byId(selectedId);
+    final selectedDirectory = normalizeSessionCwd(selected?.cwd);
     final picked = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -124,6 +128,29 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
                     children: [
+                      if (selected != null)
+                        ListTile(
+                          enabled: selectedDirectory != null,
+                          leading: const Icon(AppIcons.chat),
+                          title: const Text('跟随当前会话'),
+                          subtitle: Text(
+                            selectedDirectory ?? '当前会话没有目录',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing:
+                              preference.followSelected &&
+                                  selectedDirectory != null
+                              ? Icon(
+                                  AppIcons.selected,
+                                  size: 18,
+                                  color: Theme.of(context).colorScheme.primary,
+                                )
+                              : null,
+                          onTap: selectedDirectory == null
+                              ? null
+                              : () => Navigator.of(context).pop('__follow__'),
+                        ),
                       ListTile(
                         leading: const Icon(AppIcons.chat),
                         title: const Text('全部目录'),
@@ -155,7 +182,8 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              if (current == directory.path)
+                              if (!preference.followSelected &&
+                                  current == directory.path)
                                 Icon(
                                   AppIcons.selected,
                                   size: 18,
@@ -189,9 +217,12 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
       ).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()));
       return;
     }
-    ref
-        .read(sessionDirectoryFilterProvider.notifier)
-        .select(picked == '__all__' ? null : picked);
+    final filter = ref.read(sessionDirectoryFilterProvider.notifier);
+    if (picked == '__follow__') {
+      filter.followCurrent();
+    } else {
+      filter.select(picked == '__all__' ? null : picked);
+    }
   }
 
   @override
@@ -203,7 +234,7 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
     final text = Theme.of(context).textTheme;
     final surfaces = DshSurfaces.of(context);
     final query = _search.text.trim().toLowerCase();
-    final filter = ref.watch(sessionDirectoryFilterProvider);
+    final filter = ref.watch(activeSessionDirectoryFilterProvider);
     final directories = sessionDirectories(sessions.all);
     final base = sessionsInDirectory(
       _showArchived ? sessions.archivedSessions : sessions.visible,
@@ -280,7 +311,7 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
             if (directories.isNotEmpty || filter != null)
               _DirectoryFilterRow(
                 label: filter == null ? '全部目录' : sessionDirectoryLabel(filter),
-                count: filter == null ? sessions.visible.length : null,
+                count: base.length,
                 onTap: _pickDirectory,
               ),
             Padding(
@@ -346,43 +377,56 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Column(
+              child: Row(
                 children: [
-                  FilledButton.icon(
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      onPressed: () {
+                        _closeIfDrawer();
+                        widget.onNewSession();
+                      },
+                      icon: const Icon(AppIcons.add, size: 18),
+                      label: const Text('新建会话'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: _showArchived ? '返回最近会话' : '已归档',
+                    isSelected: _showArchived,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      backgroundColor: _showArchived
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      foregroundColor: _showArchived
+                          ? Theme.of(context).colorScheme.onPrimaryContainer
+                          : null,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showArchived = !_showArchived),
+                    icon: Icon(
+                      _showArchived ? AppIcons.unarchive : AppIcons.archive,
+                      size: 20,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '设置',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                    ),
                     onPressed: () {
                       _closeIfDrawer();
-                      widget.onNewSession();
-                    },
-                    icon: const Icon(AppIcons.add, size: 18),
-                    label: const Text('新建会话'),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _showArchived = !_showArchived),
-                          icon: Icon(
-                            _showArchived ? AppIcons.collapse : AppIcons.expand,
-                            size: 16,
-                          ),
-                          label: Text(_showArchived ? '返回最近会话' : '已归档'),
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SettingsPage(),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: '设置',
-                        onPressed: () {
-                          _closeIfDrawer();
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const SettingsPage(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(AppIcons.settings, size: 20),
-                      ),
-                    ],
+                      );
+                    },
+                    icon: const Icon(AppIcons.settings, size: 20),
                   ),
                 ],
               ),

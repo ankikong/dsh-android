@@ -30,7 +30,8 @@
 | flutter_secure_storage | 11.2.0 | BSD-3-Clause |
 | gpt_markdown | 1.4.1 | MIT |
 | re_highlight | 0.0.3 | MIT |
-| file_picker | 13.5.0 | MIT |
+| file_picker | 13.6.0 | MIT |
+| path_provider | 2.1.6（Android 实现钉在 2.2.17） | BSD-3-Clause |
 | url_launcher | 6.3.3（Android 实现 6.3.33） | BSD-3-Clause |
 | xterm | 4.0.0 | MIT |
 | intl / flutter_localizations | Flutter SDK | BSD-3-Clause |

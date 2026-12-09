@@ -3,6 +3,7 @@
 // Scenarios are chosen from the last user message of the main chat request:
 //   "run"  → a bash tool call (which may ask the user for approval)
 //   "ask"  → an ask_user_question tool call
+//   "deliver" → a present call for a file the server writes under /tmp
 //   "slow" → a slow streamed answer (for the stop button)
 //   other  → a short streamed answer
 // A request carrying a tool result returns a final text answer.
@@ -12,6 +13,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+/// `deliver` 场景写文件的目录；交付探针把会话 cwd 指到同一目录。
+const deliverWorkspace = '/tmp/dsh-deliver-workspace';
 
 Future<void> main(List<String> args) async {
   var port = 18080;
@@ -182,6 +186,20 @@ class MockOpenAiServer {
         tool: _ToolCall(
           name: 'ask_user_question',
           arguments: '{"questions":[{"id":"q1","header":"确认","question":"要继续执行吗？","options":[{"label":"继续","description":"继续运行 mock 任务"},{"label":"停止"}]}]}',
+        ),
+      );
+    }
+    if (main && lastUser.contains('deliver')) {
+      // present 只接受已存在的普通文件；场景自己造一个，探针不必先写。
+      final file = File('$deliverWorkspace/report.md');
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync('# 交付验证\n\nmock present 场景。\n');
+      return _Reply(
+        text: '',
+        tool: _ToolCall(
+          name: 'present',
+          arguments:
+              '{"files":[{"path":"${file.path}","description":"mock 交付文件"}]}',
         ),
       );
     }

@@ -5,6 +5,122 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection.dart';
 
+/// 会话目录需要的投影。逐 token 的投影（contextPressure、contextBreakdown、
+/// inbox 等）不合并进目录，避免流式输出时整棵列表反复重建。
+const sessionSummaryProjectionKeys = <String>{
+  'title',
+  'agentPreset',
+  'modelSelection',
+  'sessionListMetadata',
+  'permissions',
+};
+
+/// 合并同一会话的两次投影值。较新的 seq 覆盖旧值，同 seq 时 incoming 优先；
+/// 两次快照覆盖的 key 可能不同，所以按 key 取并集而不是整体替换。
+SessionProjections mergeSessionProjections(
+  SessionProjections base,
+  SessionProjections incoming,
+) {
+  if (incoming.asOfSeq < base.asOfSeq) {
+    // 较旧的快照不能覆盖新值，但可能补上本地从未收到过的 key（例如列表里
+    // 的 agentPreset）；补缺时仍以 base 为准。
+    return SessionProjections(base.asOfSeq, {
+      ...incoming.values,
+      ...base.values,
+    });
+  }
+  if (incoming.asOfSeq == base.asOfSeq && incoming.values.isEmpty) return base;
+  return SessionProjections(incoming.asOfSeq, {
+    ...base.values,
+    ...incoming.values,
+  });
+}
+
+List<SessionSummary> replaceSessionSummary(
+  List<SessionSummary> list,
+  SessionSummary summary,
+) {
+  final index = list.indexWhere((s) => s.sessionId == summary.sessionId);
+  if (index < 0) return list;
+  final next = [...list];
+  next[index] = summary;
+  return next;
+}
+
+/// 投影更新后重建 `blank`。`SessionSummary.blank` 是构造时的独立字段
+/// （`session/list` 的顶层 `blank`），不会随 `projections` 自动变化；
+/// `session/control` 只给 `sessionListMetadata.blank`，必须显式同步。
+SessionSummary sessionWithProjections(
+  SessionSummary summary,
+  SessionProjections projections,
+) => summary.copyWith(
+  projections: projections,
+  blank: projections.blank ?? summary.blank,
+);
+
+/// `session/list` 刷新时保留本地较新的投影（例如刚由 `session/control`
+/// 更新的标题），较旧的列表快照不能把它们盖回空值。
+List<SessionSummary> mergeSessionDirectory({
+  required List<SessionSummary> current,
+  required List<SessionSummary> fresh,
+}) {
+  final byId = {for (final session in current) session.sessionId: session};
+  return [
+    for (final session in fresh)
+      if (byId[session.sessionId] case final old?)
+        session.copyWith(
+          projections: mergeSessionProjections(
+            old.projections,
+            session.projections,
+          ),
+          projectionsKind: session.projectionsKind ?? old.projectionsKind,
+        )
+      else
+        session,
+  ];
+}
+
+/// 把一帧 `session/control` 合并进会话目录。
+SessionsState applySessionControl(
+  SessionsState value,
+  SessionControlUpdate update,
+) {
+  switch (update) {
+    case SessionControlBaseline(:final projections):
+      var next = value;
+      for (final entry in projections.entries) {
+        final old = next.byId(entry.key);
+        if (old == null) continue;
+        final merged = mergeSessionProjections(old.projections, entry.value);
+        if (identical(merged, old.projections)) continue;
+        next = next.copyWith(
+          all: replaceSessionSummary(
+            next.all,
+            sessionWithProjections(old, merged),
+          ),
+        );
+      }
+      return next;
+    case SessionControlProjection(
+      :final sessionId,
+      :final key,
+      value: final projectionValue,
+      :final seq,
+    ):
+      if (!sessionSummaryProjectionKeys.contains(key)) return value;
+      final old = value.byId(sessionId);
+      if (old == null) return value;
+      final merged = old.projections.withValue(key, projectionValue, seq);
+      if (identical(merged, old.projections)) return value;
+      // 只有 sessionListMetadata 帧能改变 blank；title/model 等帧带来的
+      // 旧 sessionListMetadata 不能把已开始会话重置回空白。
+      final updated = key == 'sessionListMetadata'
+          ? sessionWithProjections(old, merged)
+          : old.copyWith(projections: merged);
+      return value.copyWith(all: replaceSessionSummary(value.all, updated));
+  }
+}
+
 /// 会话目录 + 归档/置顶集合 + 工作区。只保留顶层会话（子代理折叠）。
 class SessionsState {
   const SessionsState({
@@ -107,6 +223,23 @@ class SessionsController extends AsyncNotifier<SessionsState> {
         },
       ),
     );
+    // 标题、模式、模型和 blank 由 Host 的投影帧推送；不订这个流，侧栏会一直
+    // 停在创建时的「新会话」，输入框也拿不到首轮之后写入的模型。
+    subs.add(
+      client.watchSessionControl().listen(
+        (update) {
+          if (!ref.mounted) return;
+          final before = state.value ?? current;
+          final next = applySessionControl(before, update);
+          if (identical(next, before)) return;
+          current = next;
+          state = AsyncData(next);
+        },
+        onError: (Object _) {
+          // 投影是会话目录的补充；流失败不阻断已加载的列表。
+        },
+      ),
+    );
     // 重连后 Host 可能已经有了新会话：重新拉一次目录（watch 流自身不会补目录）。
     subs.add(
       client.mux.generations.listen((_) {
@@ -128,7 +261,11 @@ class SessionsController extends AsyncNotifier<SessionsState> {
       if (!ref.mounted) return;
       final value = state.value;
       if (value == null) return;
-      state = AsyncData(value.copyWith(all: list));
+      state = AsyncData(
+        value.copyWith(
+          all: mergeSessionDirectory(current: value.all, fresh: list),
+        ),
+      );
     } catch (_) {
       // 保留旧目录；下一次事件或手动刷新再试。
     }
@@ -149,7 +286,7 @@ class SessionsController extends AsyncNotifier<SessionsState> {
         final old = value.byId(sessionId);
         if (old == null) return null;
         return value.copyWith(
-          all: _replace(
+          all: replaceSessionSummary(
             value.all,
             old.copyWith(running: running, updatedAt: DateTime.now()),
           ),
@@ -158,7 +295,10 @@ class SessionsController extends AsyncNotifier<SessionsState> {
         final old = value.byId(sessionId);
         if (old == null) return null;
         return value.copyWith(
-          all: _replace(value.all, old.copyWith(updatedAt: updatedAt)),
+          all: replaceSessionSummary(
+            value.all,
+            old.copyWith(updatedAt: updatedAt),
+          ),
         );
       default:
         return null;
@@ -211,18 +351,14 @@ class SessionsController extends AsyncNotifier<SessionsState> {
     final i = list.indexWhere((s) => s.sessionId == summary.sessionId);
     if (i < 0) return [summary, ...list];
     final next = [...list];
-    next[i] = summary;
-    return next;
-  }
-
-  List<SessionSummary> _replace(
-    List<SessionSummary> list,
-    SessionSummary summary,
-  ) {
-    final i = list.indexWhere((s) => s.sessionId == summary.sessionId);
-    if (i < 0) return list;
-    final next = [...list];
-    next[i] = summary;
+    final old = list[i];
+    next[i] = summary.copyWith(
+      projections: mergeSessionProjections(
+        old.projections,
+        summary.projections,
+      ),
+      projectionsKind: summary.projectionsKind ?? old.projectionsKind,
+    );
     return next;
   }
 
@@ -377,6 +513,32 @@ class SessionsController extends AsyncNotifier<SessionsState> {
     await refresh();
     return created;
   }
+
+  /// 在空白会话上切换 Agent 预设（模式）。会话第一轮开始后 Host 会以
+  /// `agent-preset/locked` 拒绝，调用方要把错误展示给用户。
+  Future<String> selectAgentPreset(String sessionId, String preset) async {
+    final conn = ref.read(connectionProvider).value;
+    if (conn == null) throw StateError('未连接主机');
+    final committed = await conn.client.selectAgentPreset(sessionId, preset);
+    final value = state.value;
+    final old = value?.byId(sessionId);
+    if (value != null && old != null) {
+      final projections = old.projections.withValue(
+        'agentPreset',
+        committed,
+        old.projections.asOfSeq,
+      );
+      state = AsyncData(
+        value.copyWith(
+          all: replaceSessionSummary(
+            value.all,
+            old.copyWith(projections: projections),
+          ),
+        ),
+      );
+    }
+    return committed;
+  }
 }
 
 final sessionsProvider =
@@ -464,16 +626,68 @@ List<SessionSummary> sessionsInDirectory(
   ];
 }
 
-class SessionDirectoryFilterController extends Notifier<String?> {
+/// 侧栏目录筛选偏好。
+///
+/// 默认 [followSelected]：筛选值取当前打开会话的 cwd，所以从聊天页打开侧栏
+/// 时只看到同目录的会话。用户手动选目录或「全部目录」后固定为显式选择；
+/// 选「跟随当前会话」或切换主机恢复默认。
+class SessionDirectoryFilter {
+  const SessionDirectoryFilter({this.followSelected = true, this.path});
+
+  static const follow = SessionDirectoryFilter();
+
+  final bool followSelected;
+
+  /// 显式选择的目录；仅在 [followSelected] 为 false 时生效，null = 全部目录。
+  final String? path;
+
   @override
-  String? build() => null;
+  bool operator ==(Object other) =>
+      other is SessionDirectoryFilter &&
+      other.followSelected == followSelected &&
+      other.path == path;
 
-  void select(String? directory) => state = directory;
+  @override
+  int get hashCode => Object.hash(followSelected, path);
+}
 
-  void clear() => state = null;
+/// 把偏好解析成实际生效的目录筛选（null = 全部目录）。
+String? resolveSessionDirectoryFilter(
+  SessionDirectoryFilter preference,
+  SessionsState sessions,
+  String? selectedSessionId,
+) {
+  if (!preference.followSelected) return preference.path;
+  if (selectedSessionId == null) return null;
+  return normalizeSessionCwd(sessions.byId(selectedSessionId)?.cwd);
+}
+
+class SessionDirectoryFilterController
+    extends Notifier<SessionDirectoryFilter> {
+  @override
+  SessionDirectoryFilter build() => SessionDirectoryFilter.follow;
+
+  /// 固定到某个目录；[directory] 为 null 表示「全部目录」。
+  void select(String? directory) => state = SessionDirectoryFilter(
+    followSelected: false,
+    path: normalizeSessionCwd(directory),
+  );
+
+  /// 恢复默认：跟随当前会话的 cwd。
+  void followCurrent() => state = SessionDirectoryFilter.follow;
+
+  void clear() => followCurrent();
 }
 
 final sessionDirectoryFilterProvider =
-    NotifierProvider<SessionDirectoryFilterController, String?>(
+    NotifierProvider<SessionDirectoryFilterController, SessionDirectoryFilter>(
       SessionDirectoryFilterController.new,
     );
+
+/// 侧栏实际应用的目录筛选：默认跟随 [selectedSessionProvider] 的 cwd。
+final activeSessionDirectoryFilterProvider = Provider<String?>((ref) {
+  final preference = ref.watch(sessionDirectoryFilterProvider);
+  final selectedId = ref.watch(selectedSessionProvider);
+  final sessions = ref.watch(sessionsProvider).value ?? SessionsState.empty;
+  return resolveSessionDirectoryFilter(preference, sessions, selectedId);
+});

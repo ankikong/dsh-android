@@ -84,3 +84,11 @@ String formatDuration(Duration duration) {
   final min = minutes % 60;
   return min == 0 ? '$hours 小时' : '$hours 小时 $min 分';
 }
+
+/// 路径最后一段；`/` 和 `\` 都算分隔符，没有分隔符时返回原值。
+String basenameOf(String path) {
+  final slash = path.lastIndexOf('/');
+  final backslash = path.lastIndexOf('\\');
+  final at = slash > backslash ? slash : backslash;
+  return at < 0 ? path : path.substring(at + 1);
+}

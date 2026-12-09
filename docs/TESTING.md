@@ -134,3 +134,153 @@ dart run tool/interaction_probe.dart "dsh web: http://127.0.0.1:PORT/?token=..."
 
 该探针同时验证了 `models/catalog` 下自定义 provider 的模型会出现（`mock:mock-model`），
 以及 `session/selectModel` 对自定义模型生效。
+
+### 2026-12-09，聊天文件链接（真机 + 临时 Host）
+
+对齐 dsh-Go「回复里的文件链接可以点开」：链接解析在 `lib/ui/chat/markdown_links.dart`，
+点击路由在 `lib/ui/chat/markdown_link_actions.dart`，预览仍用 `lib/ui/files/files_page.dart`。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 链接解析 | `flutter test test/ui/markdown_links_test.dart` | 46 项通过：相对/绝对/`file://`/Windows 盘符/percent、`path:12` / `:12:5` 行号后缀、裸域名、外链白名单 |
+| 点击路由 | `flutter test test/ui/markdown_link_actions_test.dart` | 文件链接推 `FilePreviewPage` 且路径按 cwd 展开；无会话 scope 不推；裸域名弹「在浏览器打开 host？」；无连接时显示「未连接主机，连接后重试。」而不是转圈 |
+| 预览错误文案 | `test/state/files_test.dart` | not-found / not-allowed / 文件夹 / 未连接主机都有中文下一步 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 124 项通过 |
+| 构建 | `tool/build_apk.sh --debug --arm64` | `app-debug-arm64.apk` 构建成功（108 MB） |
+| 真机连接 | Redmi Note 5 / Android 11；`adb reverse tcp:17800` 连本机临时 `dsh web` 0.2.3-alpha.4 | 配对成功，会话列表出现 |
+| 文件链接 | 打开回复「文件在这里：[README.md](README.md)」→ 点 `README.md` | 推入 `FilePreviewPage`：标题 `README.md`，页头显示 `/tmp/dsh-link-e2e/workspace/README.md · 62 B`，正文带 1/2/3 行号 |
+| 相对路径 | 回复里写 `README.md`，会话 cwd 为临时 workspace | 预览读到 cwd 下的文件，说明按会话 cwd 展开 |
+| 行号后缀 | 回复里点 `markdown_link_actions.dart:18` | 标题不再带 `:18`，页头显示真实文件与 3.7 KB，正文从 1 开始带行号；修复前一直转圈 |
+| 缺失文件 | 回复里点 `missing`（指向 `lib/does/not/exist.dart`） | 立即显示「文件不存在或已被移动。」+「重试」，不转圈 |
+| 裸域名 | 点 `example.com` | 弹「在浏览器打开 example.com？」，取消后回到会话，没有拉起浏览器 |
+| 返回栈 | 预览页左上返回 | 回到原会话，滚动位置与内容保持 |
+
+未点：显式 `https` 外链的浏览器打开（避免验证时跳出 App）；真实模型生成的链接（临时 Host 用 mock provider，
+未使用真实 API key）。
+
+**转圈根因**：Riverpod 3 默认会对失败的 provider 自动重试（指数退避）；`FilePreviewPage`
+在 `isLoading && hasError` 时走 `when` 的 loading 分支，所以 `not-found` 会表现为一直转圈。
+`filePreviewProvider` 现在 `retry: (_, _) => null`，失败立即交给页面的错误态；另外 15 秒
+超时兜底网络卡住。
+
+### 2026-12-09，正文图片入口（点击进预览页）
+
+回复里的图片走 `lib/ui/chat/markdown_image.dart`：网络 / `data:image` / 工作区文件；
+正文只画一行入口，点击后才读文件并进预览页（工作区图复用 `FilePreviewPage`）。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 分类/解码 | `flutter test test/ui/markdown_image_test.dart` | 8 项通过：http(s)、data:image、相对/绝对/file://、Windows 盘符、未知 scheme、data 解码 |
+| Widget | 同上 | 正文只有「内嵌图片 / notes.png / a.png」入口，`Image` 数为 0；点 `data:image` 进 `ImagePreviewPage`，点工作区图进 `FilePreviewPage` |
+| 真机 | Redmi Note 5 + 临时 `dsh web` 0.2.3-alpha.4；回复 `![预览](/tmp/dsh-link-preview-fixed.png)` 和 `![缺失](/tmp/dsh-link-missing.png)` | 正文显示两个文件名入口，没有内联 `ImageView`；点第一个进 `FilePreviewPage`，页头 `/tmp/dsh-link-preview-fixed.png · 600.4 KB`，图片可缩放 |
+| 构建 | `tool/build_apk.sh --debug --arm64` | 构建成功 |
+
+注：改成入口前，正文内联解码两张长截图会拖慢列表，且旧版没有图片 builder 时直接显示破图。
+
+### 2026-12-09，二进制文件用其他应用打开（widget；真机待补）
+
+不能预览的二进制文件在预览页显示「用其他应用打开」：先按 `readFile` 的 1 MiB 窗口下载到
+`cache/open/<时间戳>/<文件名>`，再通过 `dsh/files` 通道调用 FileProvider + `ACTION_VIEW`
+交给系统选择器；不需要存储权限，缓存只保留一天。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 文件名/错误文案 | `flutter test test/ui/download_open_test.dart` | 路径分隔符/控制字符/空名；no-app / not-found / 磁盘写入 / 远端错误 |
+| Widget | `flutter test test/ui/file_preview_test.dart` | 二进制预览显示「用其他应用打开」和图标；文本预览不显示 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 137 项通过 |
+| 构建 | `tool/build_apk.sh --release --arm64` | `app-release-arm64.apk` 29 MB，release 签名 |
+| 清单检查 | `aapt2 dump xmltree --file AndroidManifest.xml` | `androidx.core.content.FileProvider`，authority `cn.ankikong.dsh.fileprovider`，只暴露 `cache/open/` |
+
+未跑：真机系统选择器（Redmi Note 5 处于锁屏，无法解锁；debug 包也没有已配对 Host）。
+
+### 2026-12-09，交付文件卡（`present`）
+
+`present` 工具成功后 Host 追加 durable `deliverables/presented`；App 用 `presentedByTurn`
+按轮折成 `ChatSnapshot.presentedByTurn`，`buildChatEntries` 在结束轮末尾插入
+`TurnDeliverablesEntry`，UI 是默认折叠的 `DeliverablesCard`。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 事件解析 | `presentedFilesOf` / `presentedByTurn`（`test/ui/chat_entries_test.dart` 通过传入的折后数据覆盖选择语义） | 同一轮按路径去重；结束轮卡片在最终回答后、脚注前 |
+| 条目折叠 | `flutter test test/ui/chat_entries_test.dart` | 4 项新增：正常结束轮插卡、运行中不插、结束后补卡、中止轮挂最后一行 |
+| Widget | `flutter test test/ui/deliverables_card_test.dart` | 默认折叠（文件名不可见）→ 点标题展开 → 文件名/说明/扩展名回退 → 点行回调；末尾括号说明剥离 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 142 项通过 |
+| 构建 | `tool/build_apk.sh`（debug 通用） | `app-debug.apk` 188 MB，安装启动 |
+| 协议探针 | 临时 `dsh web` 0.2.3-alpha.4 + `tool/mock_openai_server.dart --port 18080` + `dart run tool/deliverables_probe.dart "dsh web: …"` | 输出 `event deliverables/presented seq=19`、`card turn=1 files=/tmp/dsh-deliver-workspace/report.md` |
+| 真机/模拟器 | redroid14 x86_64（720×1280）+ `adb reverse tcp:47119` 连临时 Host；会话发送 `deliver the mock report` | 折叠卡显示「交付文件 · 1 个文件」；点开出现 `report.md / mock 交付文件`；点行进 `FilePreviewPage`，页头绝对路径 + 正文 3 行 |
+
+未跑：物理机（Redmi Note 5 未解锁）；真实模型（临时 Host 用 mock provider，未用真实 API key）；
+中止轮交付卡只覆盖单测，未在设备上造出中断场景。改动摘要卡（`workspace/changes`）未接。
+
+### 2026-12-09，待办条不消失（数据源修复）
+
+现象：截图（18:46）里上一轮已结束，底部待办条仍显示 `0/5 把 presented 事件按轮折进…`。
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 会话数据 | 本会话 `session-da5110…` 日志：`todo/write` seq 508（18:30）写入 5 条，1 `in_progress` + 4 `pending`，0 `completed`；`turn/end` seq 1062（18:45）；下一轮 `turn/start` seq 1064（18:47:39） | 0/5 是数据本来如此：那一轮没有把待办标完成；不是 UI 丢状态 |
+| DSH 语义 | `foldTodos`：`todo/write` 覆盖列表、`turn/start` 清空、`turn/end` 保留 | 回合结束后保留清单是有意行为（dsh-Go `TodoDockSummary.of` 同样只在列表为空时隐藏） |
+| 代码 | `ChatController._publish` 原来读 `_transcript.projections.todos`；该投影只在 snapshot 更新，`todo/write`/`turn/start` 改的是 `_transcript.todos` | 旧列表在新一轮开始后也不会消失，轮内状态变化不刷新；`goal` 同样读错源 |
+| 修复 | 改读 `_transcript.todos` / `_transcript.goal`；`goal` 操作取的 ref 一并改为折叠值 | 下一轮 `turn/start` 立即清空待办条，`goal/change` 实时生效 |
+| 单测 | `flutter test test/state/todos_goal_fold_test.dart` | `todo/write` 立即生效、`turn/start` 清空、快照投影保持 null；`goal/change` 生效、`clear` 清空 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 144 项通过 |
+| 构建 | `tool/build_apk.sh --release --both` | `app-release.apk` 81 MB（universal：arm64-v8a/armeabi-v7a/x86_64）、`app-release-arm64.apk` 29 MB；`apksigner` 证书 `CN=DSH Android, OU=Release, O=ankikong`（正式 keystore，非 debug 回退）；`versionName=1.0.0 versionCode=1`；模拟器安装 release 包并启动通过 |
+
+未跑：修复后的真机待办条复现（需要等下一轮开始）；数据与折叠语义已用本会话日志核对。
+
+### 2026-12-09，APK 安装权限与下载缓存
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| APK 识别/错误文案 | `flutter test test/ui/download_open_test.dart` | `.apk` 大小写、`a.apks`/`a.apk.zip` 排除；`install-permission`/`no-settings` 有中文下一步 |
+| 下载缓存 | `flutter test test/ui/download_cache_test.dart` | 同路径+版本复用；版本/文件名/会话变化不复用；空版本不复用；meta 损坏、文件缺失不复用；同版本重下只清这一版本目录 |
+| 权限引导 widget | `flutter test test/ui/binary_preview_test.dart` | 无安装权限时先弹「需要允许安装应用」→「去设置」，不调用 `openFile`、不下载；有权限但未连接提示连接；普通二进制不检查安装权限 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 154 项通过 |
+| 模拟器：权限 | redroid14 x86_64 + 临时 `dsh web` 0.2.3-alpha.4（cwd 放 28.2 MB `update.apk`）；文件列表 → `update.apk` → 「下载并安装」 | 未授权时弹「需要允许安装应用」；点「去设置」进入本应用的 *Install unknown apps* 页，打开 Allow from this source |
+| 模拟器：安装 | 返回后再次点「下载并安装」 | 下载完成（`cache/open/dl-f52f4cd5-849b88ab/update.apk` 29,614,340 B + `meta.json`），系统安装器弹出「Do you want to install this app?」 |
+| 模拟器：缓存复用 | 取消安装 → 回预览页 → 再点「下载并安装」 | 2 秒内进入安装器；缓存目录与 `meta.json.savedAt` 不变，未重新下载 28 MB |
+| 构建 | `tool/build_apk.sh`；`tool/build_apk.sh --release --both` | debug 成功；release universal 81 MB + arm64 29 MB，`apksigner` 仍是正式证书，`aapt2` 确认 `REQUEST_INSTALL_PACKAGES`；模拟器安装 release 并启动通过 |
+
+未跑：物理机（Redmi Note 5 未解锁）；真实安装完成（只到系统安装确认弹窗，未真的覆盖安装）。
+
+### 2026-12-09，侧栏底部合并与目录筛选默认跟随
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 状态层 | `flutter test test/state/sessions_test.dart` | 默认取当前会话 cwd（去尾斜杠）；无当前会话/会话无 cwd 时为全部；显式目录不随当前会话切换 |
+| Widget | `flutter test test/ui/sessions_pane_test.dart` | 选中 alpha 时默认只显示 alpha；选「全部目录」后恢复；手动固定 alpha 后切到 beta 仍只显示 alpha；选「跟随当前会话」恢复按 beta 过滤 |
+| 底栏布局 | 同上 | `新建会话` 主按钮 + `已归档` 图标键 + `设置` 图标键中心线一致；归档视图切换后图标/提示变成「取消归档/返回最近会话」 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 157 项通过 |
+| Debug 构建 | `tool/build_apk.sh --debug --arm64` | `app-debug-arm64.apk` 150 MB，debug 签名；Redmi Note 5 安装（`cn.ankikong.dsh.debug`）并启动到欢迎页 |
+| Release 构建 | `tool/build_apk.sh --release --arm64` | `app-release-arm64.apk` 29 MB，`CN=DSH Android` 正式证书，`versionName=1.0.0` |
+
+未跑：配对 Host 后的侧栏真机截图（本次只验证 debug 包安装/启动；筛选语义由 widget 固定 320×800 与 264dp 底栏宽度覆盖）。
+
+### 2026-12-09，新对话模式选择 + 默认模型/标题实时更新
+
+临时 `dsh web` 0.2.3-alpha.4（`DSH_HOME=/tmp/dsh-probe-home`，127.0.0.1:36797）+ mock provider；
+redroid14 x86_64（720×1280）通过 `adb reverse tcp:36797` 连接。mock 模型用于发消息，未调用真实
+provider key。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 状态层 | `flutter test test/state/sessions_test.dart test/state/agent_presets_test.dart` | `session/control` 基线/增量更新 title、agentPreset、nextModel、blank；逐 token 投影被忽略；旧列表快照不覆盖新投影；内置模式中文名/默认值/模型回退 |
+| Widget | `flutter test test/ui/agent_preset_chip_test.dart` | 模式胶囊显示「PTC 模式」，弹层列出四种模式与说明；已开始会话显示「已固定」，行不可选 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 166 项通过 |
+| 构建 | `tool/build_apk.sh --debug` | universal debug 188 MB；redroid 安装并启动 |
+| 新对话模式 | 新建会话 → 空态显示「标准模式 · 开始前可切换」→ 点开弹层 | 列出标准/PTC/极简/创造；标准带「新任务默认」；选 PTC 后胶囊变「PTC 模式」，Toast「已切换到「PTC 模式」」 |
+| 默认模型 | 展开空态输入框 | 胶囊显示 `deepseek-flash`（`ModelCatalog.defaultSelection`），不再是「选择模型」；模型弹层当前项 `deepseek-official/deepseek-flash` |
+| 首轮标题/模型 | 选 mock 模型 → 发送 `hello` | 顶栏标题变为 `Hello from mock`，侧栏会话行同步（无需杀进程）；模型胶囊保持 `mock-model` |
+| 模式锁定 | 首轮后点模式胶囊 | 胶囊显示锁；弹层显示「已固定」与「要换模式请新建会话」，所有模式行变灰不可点 |
+| 键盘空态 | 空态点输入框弹出键盘 | 空态可滚动，不再出现 `BOTTOM OVERFLOWED` |
+| Release 构建 | `tool/build_apk.sh --release --both` | universal 82 MB + arm64 29 MB；`apksigner` 证书 `CN=DSH Android, OU=Release, O=ankikong`；`aapt2`：`cn.ankikong.dsh`、versionName `1.0.0`、versionCode `1`；release universal 安装到 redroid 并启动到欢迎页 |
+
+未跑：物理机（Redmi Note 5 未解锁）；真实模型（临时 Host 用 mock provider）；Host 没有可用 provider
+时的模式/模型空态（代码按空目录处理，未单独造 Host）。

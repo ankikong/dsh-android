@@ -20,3 +20,13 @@ final modelCatalogProvider = FutureProvider.autoDispose<ModelCatalog>((
     return ModelCatalog.fromJson(value);
   }
 });
+
+/// 会话当前生效的模型，按优先级：本会话已选 / Host 投影 / 主机默认。
+///
+/// 新建会话在第一次请求前 `modelSelection` 投影是空的，但 Host 会使用
+/// `session/modelCatalog.default`；不补这一层，输入框会一直显示「选择模型」。
+ModelSelection? effectiveModelSelection({
+  ModelSelection? live,
+  SessionProjections? projections,
+  ModelSelection? hostDefault,
+}) => live ?? projections?.nextModel ?? hostDefault;

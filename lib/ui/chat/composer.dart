@@ -13,6 +13,7 @@ import '../../state/hosts.dart';
 import '../../state/sessions.dart';
 import '../../state/usage.dart';
 import '../theme/theme.dart';
+import 'agent_preset_chip.dart';
 import 'model_sheet.dart';
 import 'permission_sheet.dart';
 import 'slash_palette.dart';
@@ -27,6 +28,8 @@ class Composer extends ConsumerStatefulWidget {
     required this.model,
     required this.usage,
     required this.permissionPreset,
+    required this.agentPreset,
+    required this.agentPresetLocked,
   });
 
   final String sessionId;
@@ -35,6 +38,8 @@ class Composer extends ConsumerStatefulWidget {
   final ModelSelection? model;
   final SessionUsage usage;
   final String? permissionPreset;
+  final String? agentPreset;
+  final bool agentPresetLocked;
 
   @override
   ConsumerState<Composer> createState() => _ComposerState();
@@ -176,7 +181,7 @@ class _ComposerState extends ConsumerState<Composer> {
         case 'new':
           final created = await ref
               .read(sessionsProvider.notifier)
-              .create(cwd: ref.read(sessionDirectoryFilterProvider));
+              .create(cwd: ref.read(activeSessionDirectoryFilterProvider));
           if (!mounted) return;
           ref.read(selectedSessionProvider.notifier).select(created.sessionId);
           return;
@@ -314,22 +319,38 @@ class _ComposerState extends ConsumerState<Composer> {
                 onPick: _pickCommand,
               ),
             ),
-          if (!collapsed && widget.permissionPreset != null)
+          if (!collapsed &&
+              (widget.permissionPreset != null || widget.agentPreset != null))
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: PermissionChip(
-                  preset: widget.permissionPreset,
-                  onTap: () {
-                    _unfocus();
-                    showPermissionSheet(
-                      context,
-                      ref,
-                      sessionId: widget.sessionId,
-                      current: widget.permissionPreset,
-                    );
-                  },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.agentPreset != null)
+                      AgentPresetChip(
+                        sessionId: widget.sessionId,
+                        presetId: widget.agentPreset,
+                        locked: widget.agentPresetLocked,
+                      ),
+                    if (widget.agentPreset != null &&
+                        widget.permissionPreset != null)
+                      const SizedBox(width: 8),
+                    if (widget.permissionPreset != null)
+                      PermissionChip(
+                        preset: widget.permissionPreset,
+                        onTap: () {
+                          _unfocus();
+                          showPermissionSheet(
+                            context,
+                            ref,
+                            sessionId: widget.sessionId,
+                            current: widget.permissionPreset,
+                          );
+                        },
+                      ),
+                  ],
                 ),
               ),
             ),

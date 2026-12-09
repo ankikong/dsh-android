@@ -17,6 +17,15 @@ class FakeSessionsController extends SessionsController {
   Future<SessionsState> build() async => value;
 }
 
+class FakeSelectedSessionController extends SelectedSessionController {
+  FakeSelectedSessionController(this.value);
+
+  final String? value;
+
+  @override
+  String? build() => value;
+}
+
 SessionSummary session(String id, String title, String cwd) => SessionSummary(
   sessionId: id,
   updatedAt: DateTime(2026, 12, 8),
@@ -36,16 +45,19 @@ void main() {
     ],
   );
 
-  Widget wrap() => ProviderScope(
+  Widget wrap({String? selectedId, double width = 320}) => ProviderScope(
     overrides: [
       activeHostProvider.overrideWithValue(host),
       sessionsProvider.overrideWith(() => FakeSessionsController(state)),
+      selectedSessionProvider.overrideWith(
+        () => FakeSelectedSessionController(selectedId),
+      ),
     ],
     child: MaterialApp(
       theme: buildLightTheme(),
       home: Scaffold(
         body: SizedBox(
-          width: 320,
+          width: width,
           height: 800,
           child: SessionsPane(onSessionSelected: (_) {}, onNewSession: () {}),
         ),
@@ -77,5 +89,76 @@ void main() {
     await tester.tap(find.text('全部目录'));
     await tester.pumpAndSettle();
     expect(find.text('Beta chat'), findsOneWidget);
+  });
+
+  testWidgets('目录筛选默认跟随当前会话，手动选择后固定并可恢复', (tester) async {
+    await tester.pumpWidget(wrap(selectedId: 'a'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget); // filter row label
+    expect(find.text('Alpha chat'), findsOneWidget);
+    expect(find.text('Beta chat'), findsNothing);
+
+    await tester.tap(find.text('alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('跟随当前会话'), findsOneWidget);
+
+    await tester.tap(find.text('全部目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha chat'), findsOneWidget);
+    expect(find.text('Beta chat'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SessionsPane)),
+    );
+    container.read(selectedSessionProvider.notifier).select('b');
+    await tester.pumpAndSettle();
+    expect(find.text('全部目录'), findsOneWidget);
+    expect(find.text('Alpha chat'), findsOneWidget);
+    expect(find.text('Beta chat'), findsOneWidget);
+
+    // 手动选 alpha 后固定：即使当前会话换成 beta，列表仍只显示 alpha。
+    await tester.tap(find.text('全部目录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Beta chat'), findsNothing);
+    container.read(selectedSessionProvider.notifier).select('b');
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha chat'), findsOneWidget);
+    expect(find.text('Beta chat'), findsNothing);
+
+    // 选「跟随当前会话」恢复默认，重新按 beta 过滤。
+    await tester.tap(find.text('alpha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跟随当前会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha chat'), findsNothing);
+    expect(find.text('Beta chat'), findsOneWidget);
+  });
+
+  testWidgets('新建会话/已归档/设置在底部同一行', (tester) async {
+    // 320dp 屏幕的抽屉宽 = 320 - 56 = 264，按最窄的常见宽度验证不溢出。
+    await tester.pumpWidget(wrap(width: 264));
+    await tester.pumpAndSettle();
+
+    final newSession = find.text('新建会话');
+    final archive = find.byIcon(AppIcons.archive);
+    final settings = find.byIcon(AppIcons.settings);
+    expect(newSession, findsOneWidget);
+    expect(archive, findsOneWidget);
+    expect(settings, findsOneWidget);
+    final newY = tester.getCenter(newSession).dy;
+    final archiveY = tester.getCenter(archive).dy;
+    final settingsY = tester.getCenter(settings).dy;
+    expect((newY - archiveY).abs(), lessThan(1));
+    expect((archiveY - settingsY).abs(), lessThan(1));
+
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(AppIcons.unarchive), findsOneWidget);
+    expect(find.byTooltip('返回最近会话'), findsOneWidget);
+    await tester.tap(find.byIcon(AppIcons.unarchive));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(AppIcons.archive), findsOneWidget);
   });
 }

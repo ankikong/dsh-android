@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/theme.dart';
+import 'markdown_image.dart';
+import 'markdown_link_actions.dart';
 
 /// 聊天正文 Markdown。使用 gpt_markdown 的渲染器，颜色/字体接 dsh-Go 令牌。
 class MarkdownView extends StatelessWidget {
@@ -58,18 +59,9 @@ class MarkdownView extends StatelessWidget {
         isStreaming: streaming,
         animation: GptMarkdownAnimation.none,
         blockAnimation: GptMarkdownBlockAnimation.none,
-        onLinkTap: (url, title) => _open(context, url),
+        imageBuilder: (context, url, width, height) => MarkdownImage(url: url),
+        onLinkTap: (url, title) => openMarkdownLink(context, url),
       ),
     );
-  }
-
-  Future<void> _open(BuildContext context, String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('无法打开链接')));
-    }
   }
 }

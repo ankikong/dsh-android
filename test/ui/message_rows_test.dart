@@ -126,6 +126,8 @@ void main() {
           model: null,
           usage: SessionUsage.empty,
           permissionPreset: null,
+          agentPreset: null,
+          agentPresetLocked: false,
         ),
       ),
     );

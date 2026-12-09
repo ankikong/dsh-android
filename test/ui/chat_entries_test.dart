@@ -2,11 +2,27 @@ import 'package:dsh_android/ui/chat/chat_entries.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-ToolChatItem tool(String id) => ToolChatItem(
+ToolChatItem tool(String id, {int? seq}) => ToolChatItem(
   callId: id,
   name: 'bash',
   arguments: '{}',
   status: ToolStatus.succeeded,
+  seq: seq,
+);
+
+PresentedFile presented(
+  String path, {
+  int turn = 1,
+  int seq = 25,
+  int index = 0,
+  String? description,
+}) => PresentedFile(
+  path: path,
+  seq: seq,
+  index: index,
+  turn: turn,
+  callId: 'call-$turn',
+  description: description,
 );
 
 void main() {
@@ -162,5 +178,125 @@ void main() {
     expect(entries[1], isA<TurnProcessEntry>());
     expect(entries[2], isA<ChatItemEntry>());
     expect(entries[3], isA<TurnFooterEntry>());
+  });
+
+  test('结束轮的交付文件插在最终回答之后、脚注之前', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        endSeq: 30,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries(
+      [
+        const AssistantChatItem(
+          id: 'a1',
+          seq: 12,
+          text: '',
+          reasoning: 'think',
+        ),
+        const ToolChatItem(
+          callId: 't1',
+          name: 'bash',
+          arguments: '{}',
+          status: ToolStatus.succeeded,
+          seq: 15,
+        ),
+        const AssistantChatItem(
+          id: 'a2',
+          seq: 20,
+          text: 'answer',
+          reasoning: '',
+        ),
+      ],
+      turns,
+      presented: {
+        1: [
+          presented('/tmp/report.md', description: '调研报告'),
+          presented('/tmp/chart.png', seq: 26, index: 1),
+        ],
+      },
+    );
+    expect(entries.map((e) => e.runtimeType), [
+      TurnProcessEntry,
+      ChatItemEntry,
+      TurnDeliverablesEntry,
+      TurnFooterEntry,
+    ]);
+    final card = entries[2] as TurnDeliverablesEntry;
+    expect(card.turn, 1);
+    expect(card.files.map((f) => f.path), ['/tmp/report.md', '/tmp/chart.png']);
+  });
+
+  test('运行中的轮先不显示交付卡，结束后才出现', () {
+    final files = {
+      1: [presented('/tmp/a.md')],
+    };
+    final running = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        spans: const [],
+      ),
+    ];
+    final during = buildChatEntries(
+      [tool('a', seq: 12)],
+      running,
+      presented: files,
+    );
+    expect(during.whereType<TurnDeliverablesEntry>(), isEmpty);
+
+    final ended = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 8),
+        endSeq: 30,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    final after = buildChatEntries(
+      [tool('a', seq: 12)],
+      ended,
+      presented: files,
+    );
+    expect(after.map((e) => e.runtimeType), [
+      TurnProcessEntry,
+      TurnDeliverablesEntry,
+      TurnFooterEntry,
+    ]);
+  });
+
+  test('被中止的轮不折叠，但仍在最后一行之后挂交付卡', () {
+    final turns = [
+      TurnTrace(
+        turn: 2,
+        startSeq: 40,
+        start: DateTime(2026, 12, 8),
+        endSeq: 60,
+        end: DateTime(2026, 12, 8, 0, 1),
+        endReason: const TurnEndReason('aborted'),
+        spans: const [],
+      ),
+    ];
+    final entries = buildChatEntries(
+      const [AssistantChatItem(id: 'a1', seq: 42, text: '已中断', reasoning: '')],
+      turns,
+      presented: {
+        2: [presented('/tmp/a.md', turn: 2)],
+      },
+    );
+    expect(entries.map((e) => e.runtimeType), [
+      ChatItemEntry,
+      TurnDeliverablesEntry,
+    ]);
   });
 }

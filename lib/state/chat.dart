@@ -53,6 +53,7 @@ class ChatSnapshot {
     this.connectionState,
     this.inbox = const [],
     this.model,
+    this.agentPreset,
     this.turns = const [],
     this.usage = SessionUsage.empty,
     this.permissionPreset,
@@ -60,6 +61,7 @@ class ChatSnapshot {
     this.goal,
     this.todos,
     this.todoHistory = const [],
+    this.presentedByTurn = const {},
   });
 
   final List<ChatItem> items;
@@ -74,6 +76,7 @@ class ChatSnapshot {
   final DshConnectionState? connectionState;
   final List<QueuedPrompt> inbox;
   final ModelSelection? model;
+  final String? agentPreset;
   final List<TurnTrace> turns;
   final SessionUsage usage;
   final String? permissionPreset;
@@ -81,6 +84,9 @@ class ChatSnapshot {
   final GoalProjection? goal;
   final List<TodoItem>? todos;
   final List<TodoHistoryEntry> todoHistory;
+
+  /// `present` 声明的交付文件，按 turn 号分组；同一轮同路径只留最新声明。
+  final Map<int, List<PresentedFile>> presentedByTurn;
 
   bool get busy => running || pending.any((p) => p.sending);
 
@@ -98,6 +104,7 @@ class ChatSnapshot {
         connectionState: connectionState,
         inbox: inbox,
         model: model,
+        agentPreset: agentPreset,
         turns: turns,
         usage: usage,
         permissionPreset: permissionPreset,
@@ -105,6 +112,7 @@ class ChatSnapshot {
         goal: goal,
         todos: todos,
         todoHistory: todoHistory,
+        presentedByTurn: presentedByTurn,
       );
 }
 
@@ -203,12 +211,13 @@ class ChatController extends Notifier<ChatSnapshot> {
       connectionState: _connectionState ?? _transcript.connectionState,
       inbox: _transcript.inbox,
       model: _modelOverride ?? _transcript.projections.nextModel,
+      agentPreset: _transcript.projections.agentPreset,
       turns: _transcript.turns,
       usage: SessionUsage.fromValues(_transcript.projections.values),
       permissionPreset: _transcript.projections.permissionPreset,
       waitingForFirstToken: _transcript.waitingForFirstToken,
-      goal: GoalProjection.fromJson(_transcript.projections.values['goal']),
-      todos: _transcript.projections.todos,
+      goal: _transcript.goal,
+      todos: _transcript.todos,
       todoHistory: [
         for (final event in _transcript.events.whereType<TodoWriteEvent>())
           TodoHistoryEntry(
@@ -217,6 +226,7 @@ class ChatController extends Notifier<ChatSnapshot> {
             todos: event.todos,
           ),
       ],
+      presentedByTurn: presentedByTurn(_transcript.events),
     );
   }
 
@@ -267,8 +277,7 @@ class ChatController extends Notifier<ChatSnapshot> {
     return client.uploadFile(sessionId, bytes, name: name);
   }
 
-  GoalSnapshot? get goal =>
-      GoalProjection.fromJson(_transcript.projections.values['goal'])?.goal;
+  GoalSnapshot? get goal => _transcript.goal?.goal;
 
   Future<void> editGoal(String objective) async {
     final client = _client;

@@ -62,6 +62,20 @@ final class TurnFooterEntry extends ChatEntry {
   String get key => 'ft${trace.startSeq}';
 }
 
+/// 一轮结束时 `present` 声明的交付文件；默认折叠，展开后逐个打开预览。
+///
+/// 只在 turn 结束（有 `turn/end`）后出现，和官方 Web 的回合尾部一致；
+/// 运行中的轮先不占位，避免文件列表在最终回答前反复移位。
+final class TurnDeliverablesEntry extends ChatEntry {
+  const TurnDeliverablesEntry({required this.turn, required this.files});
+
+  final int turn;
+  final List<PresentedFile> files;
+
+  @override
+  String get key => 'dl$turn';
+}
+
 const toolGroupThreshold = 3;
 
 /// Groups only strictly consecutive tool items. Assistant text, notices and
@@ -104,7 +118,11 @@ bool isOrphanToolResult(ToolChatItem item) =>
     item.arguments.trim().isEmpty &&
     item.pendingApproval == null;
 
-List<ChatEntry> buildChatEntries(List<ChatItem> items, List<TurnTrace> turns) {
+List<ChatEntry> buildChatEntries(
+  List<ChatItem> items,
+  List<TurnTrace> turns, {
+  Map<int, List<PresentedFile>> presented = const {},
+}) {
   items = [
     for (final item in items)
       if (item is! ToolChatItem || !isOrphanToolResult(item)) item,
@@ -113,7 +131,9 @@ List<ChatEntry> buildChatEntries(List<ChatItem> items, List<TurnTrace> turns) {
     for (final turn in turns)
       if (turn.endSeq != null && turn.endReason?.kind == 'completed') turn,
   ];
-  if (foldable.isEmpty) return groupToolCalls(items);
+  if (foldable.isEmpty) {
+    return _withDeliverables(groupToolCalls(items), turns, presented);
+  }
 
   TurnTrace? turnFor(int? seq) {
     if (seq == null) return null;
@@ -215,7 +235,61 @@ List<ChatEntry> buildChatEntries(List<ChatItem> items, List<TurnTrace> turns) {
     if (answer != null) entries.add(ChatItemEntry(answer));
     entries.add(TurnFooterEntry(trace: turn, answerText: answer?.text ?? ''));
   }
-  return entries;
+  return _withDeliverables(entries, turns, presented);
+}
+
+/// 把每个结束轮的交付文件卡挂在这一轮最后：有脚注就放在脚注前（脚注仍是
+/// 回合最后一行的视觉节奏），没有脚注（被中止/出错的轮）就接在最后一条
+/// 可见行之后。运行中的轮不出现，等 `turn/end` 到了再补。
+List<ChatEntry> _withDeliverables(
+  List<ChatEntry> entries,
+  List<TurnTrace> turns,
+  Map<int, List<PresentedFile>> presented,
+) {
+  if (presented.isEmpty) return entries;
+  final out = List<ChatEntry>.of(entries);
+  for (final turn in turns) {
+    final files = presented[turn.turn];
+    final endSeq = turn.endSeq;
+    if (files == null || files.isEmpty || endSeq == null) continue;
+    var at = -1;
+    for (var i = 0; i < out.length; i++) {
+      final entry = out[i];
+      if (entry is TurnFooterEntry && entry.trace.turn == turn.turn) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) {
+      for (var i = out.length - 1; i >= 0; i--) {
+        final seq = _entryLastSeq(out[i]);
+        if (seq == null || seq < turn.startSeq || seq > endSeq) continue;
+        at = i + 1;
+        break;
+      }
+    }
+    if (at < 0) continue;
+    out.insert(at, TurnDeliverablesEntry(turn: turn.turn, files: files));
+  }
+  return out;
+}
+
+/// 一条顶层条目覆盖的最后事件 seq；交付卡和脚注不参与轮次范围扫描。
+int? _entryLastSeq(ChatEntry entry) => switch (entry) {
+  ChatItemEntry(:final item) => _seqOf(item),
+  ToolGroupEntry(:final tools) => tools.last.seq,
+  TurnProcessEntry(:final process) => _lastSeqOf(process),
+  TurnFooterEntry(:final trace) => trace.endSeq,
+  TurnDeliverablesEntry() => null,
+};
+
+int? _lastSeqOf(List<ChatEntry> entries) {
+  int? last;
+  for (final entry in entries) {
+    final seq = _entryLastSeq(entry);
+    if (seq != null && (last == null || seq > last)) last = seq;
+  }
+  return last;
 }
 
 int? _seqOf(ChatItem item) => switch (item) {

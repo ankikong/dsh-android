@@ -7,6 +7,7 @@ import '../../state/sessions.dart';
 import '../common/backdrop.dart';
 import '../hosts/connection_pages.dart';
 import '../session/session_actions.dart';
+import '../session/workspace_picker.dart';
 import '../chat/chat_page.dart';
 import '../chat/subagent_tree.dart';
 import 'notification_watcher.dart';
@@ -32,56 +33,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final workspaces = ref.read(sessionsProvider).value?.workspaces ?? const [];
     String? workspaceId;
     if (workspaces.isNotEmpty && mounted) {
-      final picked = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) {
-          final colors = DshColors.of(context);
-          final text = Theme.of(context).textTheme;
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                  child: Row(
-                    children: [
-                      Text('新建会话', style: text.titleMedium),
-                      const Spacer(),
-                      Text(
-                        '选择工作区',
-                        style: text.labelSmall?.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(AppIcons.chat),
-                  title: const Text('空白会话'),
-                  subtitle: const Text('不绑定工作区'),
-                  onTap: () => Navigator.of(context).pop('__blank__'),
-                ),
-                for (final ws in workspaces)
-                  ListTile(
-                    leading: const Icon(AppIcons.folderOpen),
-                    title: Text(ws.title.isEmpty ? ws.path : ws.title),
-                    subtitle: Text(
-                      ws.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => Navigator.of(context).pop(ws.workspaceId),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      );
+      final picked = await showWorkspacePicker(context, workspaces);
       if (picked == null || !mounted) return;
-      workspaceId = picked == '__blank__' ? null : picked;
+      workspaceId = picked == blankWorkspaceChoice ? null : picked;
     }
     setState(() => _creating = true);
     try {

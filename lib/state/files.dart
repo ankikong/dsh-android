@@ -1,6 +1,7 @@
-import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection.dart';
@@ -99,56 +100,131 @@ final workspaceFilesProvider = NotifierProvider.autoDispose
     );
 
 class FilePreview {
-  const FilePreview({this.text, this.bytes, this.mediaType, this.note});
+  const FilePreview({
+    this.text,
+    this.data,
+    this.mediaType,
+    this.note,
+    this.absolutePath,
+    this.size,
+    this.version,
+  });
 
   final String? text;
-  final Uint8List? bytes;
+  final Uint8List? data;
   final String? mediaType;
   final String? note;
+
+  /// Host 解析出的绝对路径；读取失败时为空。
+  final String? absolutePath;
+
+  /// 整个文件的字节数，Host 能报时才有。
+  final int? size;
+
+  /// Host 给的内容版本，用来复用已下载的缓存文件。
+  final String? version;
 }
 
 typedef FileTarget = ({String sessionId, String path});
 
 final filePreviewProvider = FutureProvider.autoDispose
-    .family<FilePreview, FileTarget>((ref, target) async {
-      final conn = ref.watch(connectionProvider).value;
-      if (conn == null) throw StateError('未连接主机');
-      final client = conn.client;
-      final ext = _ext(target.path);
-      if (_imageMediaTypes.containsKey(ext)) {
-        final bytes = await client.readWorkspaceWindow(
-          target.sessionId,
-          target.path,
-          length: 2 * 1024 * 1024,
-        );
-        return FilePreview(bytes: bytes.data, mediaType: _imageMediaTypes[ext]);
-      }
-      try {
-        final text = await client.readWorkspaceText(
-          target.sessionId,
-          target.path,
-          limit: 800,
-        );
-        return FilePreview(
-          text: text.text,
-          note: text.eof ? null : '仅显示前 ${text.lines} 行（文件还有更多内容）。',
-        );
-      } on DshRemoteException catch (e) {
-        if (e.code != 'workspace-file/not-text' &&
-            e.code != 'workspace-file/too-large') {
-          rethrow;
+    .family<FilePreview, FileTarget>(
+      (ref, target) async {
+        final conn = ref.watch(connectionProvider).value;
+        if (conn == null) throw StateError('未连接主机');
+        final client = conn.client;
+        final ext = _ext(target.path);
+        if (_imageMediaTypes.containsKey(ext)) {
+          final window = await client
+              .readWorkspaceWindow(
+                target.sessionId,
+                target.path,
+                length: 2 * 1024 * 1024,
+              )
+              .timeout(const Duration(seconds: 15));
+          return FilePreview(
+            data: window.data,
+            mediaType: _imageMediaTypes[ext],
+            absolutePath: window.absolutePath,
+            size: window.bytes,
+            version: window.version,
+          );
         }
-        final bytes = await client.readWorkspaceWindow(
-          target.sessionId,
-          target.path,
-          length: 2 * 1024 * 1024,
-        );
-        return FilePreview(
-          bytes: bytes.data,
-          note: '二进制文件，共 ${bytes.bytes ?? bytes.data.length} 字节。',
-        );
-      }
-    });
+        try {
+          final text = await client
+              .readWorkspaceText(target.sessionId, target.path, limit: 800)
+              .timeout(const Duration(seconds: 15));
+          return FilePreview(
+            text: text.text,
+            note: text.eof ? null : '仅显示前 ${text.lines} 行（文件还有更多内容）。',
+            absolutePath: text.absolutePath,
+            size: text.bytes,
+            version: text.version,
+          );
+        } on DshRemoteException catch (e) {
+          if (e.code != 'workspace-file/not-text' &&
+              e.code != 'workspace-file/too-large') {
+            rethrow;
+          }
+          final window = await client
+              .readWorkspaceWindow(
+                target.sessionId,
+                target.path,
+                length: 2 * 1024 * 1024,
+              )
+              .timeout(const Duration(seconds: 15));
+          return FilePreview(
+            data: window.data,
+            note:
+                '二进制文件，共 ${window.bytes ?? window.data.length} 字节，暂不支持预览，可下载后用其他应用打开。',
+            absolutePath: window.absolutePath,
+            size: window.bytes,
+            version: window.version,
+          );
+        }
+      },
+      retry: (_, _) {
+        // 文件不存在/无权限重试也不会变；交给页面显示错误和「重试」。
+        return null;
+      },
+    );
+
+/// 文件预览失败时给用户看的中文说明，并给出下一步。
+String filePreviewErrorText(Object error) {
+  if (error is TimeoutException) return '读取超时，检查主机连接后重试。';
+  if (error is StateError && error.message == '未连接主机') {
+    return '未连接主机，连接后重试。';
+  }
+  if (error is DshRemoteException) {
+    return switch (error.code) {
+      'workspace-file/not-found' => '文件不存在或已被移动。',
+      'workspace-file/not-allowed' => '主机不允许读取这个文件。',
+      'workspace-file/not-regular-file' => '这是一个文件夹，不是文件。',
+      'workspace-file/unsupported' => '主机不支持读取文件。',
+      'workspace-file/too-large' => '文件太大，无法预览。',
+      _ => '读取失败：${error.message}',
+    };
+  }
+  return '读取失败：$error';
+}
+
+/// 下载失败时给用户看的中文说明，并给出下一步。
+String fileDownloadErrorText(Object error) {
+  if (error is StateError && error.message == '未连接主机') {
+    return '未连接主机，连接后重试。';
+  }
+  if (error is DshRemoteException) {
+    return switch (error.code) {
+      'workspace-file/not-found' => '文件不存在或已被移动。',
+      'workspace-file/not-allowed' => '主机不允许读取这个文件。',
+      'workspace-file/too-large' => '文件太大，无法下载。',
+      'workspace-file/unsupported' => '主机不支持下载文件。',
+      'workspace-file/changed' => '文件在下载过程中被修改，请重试。',
+      _ => '下载失败：${error.message}',
+    };
+  }
+  return '下载失败：$error';
+}
 
 String _ext(String path) {
   final i = path.lastIndexOf('.');

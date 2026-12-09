@@ -34,7 +34,8 @@
 | F2.4 | 重命名 / 归档；删除（可选 bridge） | 无 bridge 时只归档；有 `supportsSessionDeletion()` 才显示删除 | DONE（删除待有 bridge 的 Host 验证） |
 | F2.5 | 会话搜索 | 本地标题过滤已可用；Host 搜索未接 | WIP |
 | F2.6 | 抽屉/侧栏/大屏自适应 | 840dp 断点 | DONE（窄屏抽屉 + ≥840dp 常驻侧栏，真机模拟 900dp 验证） |
-| F2.7 | 按目录筛选会话 | 全部目录/各 cwd 分组；筛选后新建会话绑定该 cwd | DONE（目录计数/标签/筛选单测） |
+| F2.7 | 按目录筛选会话 | 全部目录/各 cwd 分组；默认跟随当前会话 cwd，手动选择后固定、可恢复；筛选后 `/new` 绑定该 cwd | DONE（状态层 + widget：默认跟随/固定/恢复、底部三按钮同一行） |
+| F2.8 | Agent 预设（模式）选择 | 新对话可选标准/PTC/极简/创造/自定义；空白会话可切换；第一轮后只读并解释原因 | DONE（状态层 + widget：内置中文名、会话投影、`agent-preset/locked`；模拟器 + 临时 Host 验证） |
 
 ## F3 聊天
 
@@ -43,7 +44,7 @@
 | F3.1 | watch + ChatTranscript 折叠 | 快照/增量/重连重建 | DONE（真机+探针） |
 | F3.2 | 历史窗口 + 上翻分页 | 50 条窗口、无重复/跳变 | WIP（上翻已实现，未压测） |
 | F3.3 | 用户/助手/思考/工具/错误行 | 与 dsh-Go 视觉一致 | WIP（密集行/完成轮折叠/工具组已对齐；尾注/复制未做） |
-| F3.4 | Markdown/代码高亮/表格/图片 | 流式下不闪烁 | WIP（Markdown/表格可用，高亮/图片卡未做） |
+| F3.4 | Markdown/代码高亮/表格/图片 | 流式下不闪烁 | WIP（Markdown/表格/图片入口可用，图片点击进预览页；文件链接路由见 F4.7；代码高亮/图片卡未做） |
 | F3.5 | 输入框/发送/停止/排队/插话 | 运行中可停止；queue/steer | WIP（protocol cancel 已验证；UI 停止键仍待稳定真机复现） |
 | F3.6 | 草稿按会话保存 | 切走再回恢复 | DONE（prefs 按主机+会话，350ms 去抖） |
 | F3.7 | 附件（图片/文件） | 上传 receipt + 发送 | WIP（代码完成，真机未传） |
@@ -58,7 +59,9 @@
 | F3.16 | 折叠保留用户输入 / 输入框折叠态 | 用户输入永远外露；未聚焦时输入框收成单行 | DONE（widget 测试 + 真机） |
 | F3.17 | 工具详情 / 图片预览 / 等待提示 | bash 命令+超时；read_image 缩略图/全屏；首 token 等待提示 | DONE（widget 测试；真实 Host 图片 part 验证） |
 | F3.18 | 输入法收起折叠 / 滚动不吸附 | IME 收起时输入框折叠并隐藏权限；接近底部不自动吸底 | DONE（真机 + 滚动阈值改 2px） |
-| F3.19 | Goal / Todo / Subagent 展示 | 目标条+详情（完成态隐藏）、待办进度+清单、子代理入口+返回主会话 | DONE（widget 测试；数据来自 projections / tool result） |
+| F3.19 | Goal / Todo / Subagent 展示 | 目标条+详情（完成态隐藏）、待办进度+清单、子代理入口+返回主会话 | DONE（widget 测试；待办/目标读 `transcript.todos/goal` 事件折叠；待办在下一轮开始清空） |
+| F3.20 | 交付文件卡（`present`） | `deliverables/presented` 按轮成卡；默认折叠；展开可见文件名/说明，点开 App 内预览；运行中不提前占位 | DONE（widget + 协议探针 + redroid 模拟器；物理机待补） |
+| F3.21 | 默认模型与标题实时更新 | 新会话显示 Host 默认模型；首轮后侧栏标题/模型无需重启 | DONE（`session/control` 订阅 + catalog `defaultSelection`；状态层单测 + 模拟器） |
 
 ## F4 工作区 / 文件 / 终端
 
@@ -67,9 +70,10 @@
 | F4.1 | 工作区列表/切换 | 影响新会话绑定 | DONE（设置内管理 + 新建时选择） |
 | F4.2 | 文件树 / 路径导航 | 懒加载、隐藏文件、截断提示 | DONE（真机验证） |
 | F4.3 | 文本预览（Markdown/代码/纯文本） | 大文件保护 | DONE（文本/图片真机） |
-| F4.4 | 图片/二进制预览与下载 | 分享/保存 | WIP（图片预览完成，下载/分享未做） |
+| F4.4 | 图片/二进制预览与下载 | 分享/保存 | WIP（图片预览完成；二进制文件按 Host version 缓存后交给其他应用；APK 先引导「安装未知应用」再进系统安装器；分享未做） |
 | F4.5 | 上传附件到会话 | `uploadFile` receipt + prompt；直连不支持 workspace upload 时明确说明 | DONE（代码完成，真机待传） |
 | F4.6 | 终端 PTY + xterm | 输入/输出/resize/复制 | DONE（真机 pwd；resize 待验） |
+| F4.7 | 聊天里的文件链接 | 点开 App 内预览（文本带行号/图片可缩放）；支持 `path:line[:col]` 后缀；裸域名先查同名文件再确认开浏览器；`http/https/mailto` 之外不拉起 App | DONE（单测 46 项 + widget；Redmi Note 5 + 临时 `dsh web` 真机验证文件链接/行号后缀/缺失文件/裸域名/返回栈） |
 
 ## F5 设置与交付
 

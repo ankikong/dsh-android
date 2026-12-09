@@ -42,6 +42,8 @@ Future<void> main(List<String> args) async {
         case TurnProcessEntry(:final startSeq):
           if (startSeq < 4790 || startSeq > 4840) continue;
           stdout.writeln('PROCESS $startSeq');
+        case TurnDeliverablesEntry(:final turn, :final files):
+          stdout.writeln('DELIVERABLES turn=$turn files=${files.length}');
         case TurnFooterEntry(:final trace):
           stdout.writeln('FOOTER ${trace.startSeq} steps=${trace.steps}');
       }

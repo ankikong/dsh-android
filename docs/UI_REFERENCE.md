@@ -237,6 +237,10 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 - 整轮展开/收起 280ms（「刚在眼前结束」的自动收拢用 240ms），内容先让出空间再淡入（`turn_process.dart:80-93,106-125`）。
 - 回合脚注：12 号 tabular 三级色，最小高 36，内容离左边 8、右边 4（光学补偿）；`47 秒 · 12 步 · 约 ¥0.03 · 36 万 tokens · 117 tokens/秒 ›`，放不下时依次省略 tokens、速度、步数、花费，时长总在（`app/lib/ui/chat/widgets/turn_footnote.dart:15-17,28-44,51-90`）。
 - 没有可挂的回复时，脚注单独一行（`chat_rows.dart:156-165`）。
+- 本 app 增补「交付文件」卡（dsh-Go 无此卡，数据来自 DSH 的 `present` 工具）：card 玻璃、20 圆角，
+  标题行 48 高（`lib/ui/chat/deliverables_card.dart`）；**默认折叠**，标题为 `交付文件 · N 个文件`；
+  展开后每个文件一行（18 图标 + 文件名 bodyMedium + 说明/扩展名 labelSmall 三级色 + disclosure），
+  点行进文件预览。卡仍遵守「卡前 12、脚注前 4」的间距，插在最终回答与轮次脚注之间。
 
 ### 2.10 流式态
 
@@ -253,6 +257,8 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 - 行内代码：等宽 0.875 倍字号、`codeWellBg` 底、0.5 边、圆角 6、左右 4 / 上下 1（`app/lib/ui/chat/render/markdown_body.dart:195-205`）。
 - 标题 20/18/16.5/16/15/15 w600，行高 1.4–1.45；链接主色 + 0.6 下划线；引用左侧 3 条 outlineVariant；列表圆点 5（`markdown_body.dart:169-217,234-240`）。
 - 表格：0.5 细线、表头 `codeWellHeader`、隔行 5–6% onSurface、单元格 12/8、单列最大 260、整表放不下横向滚动（`markdown_body.dart:241-256`）。
+- 链接点击（`markdown_body.dart:285-359`）：`http`/`https`/`mailto` 直接交给系统；工作区文件（相对路径按会话 cwd 展开，`path:12` / `path:12:5` 的行号后缀先剥掉）在 App 内打开预览页；`example.com` 这类裸域名先在工作区 stat 同名文件，没有才弹「在浏览器打开 host？」；锚点、`javascript:`、`intent:`、`tel:` 不动作。本 app 的纯解析在 `lib/ui/chat/markdown_links.dart`，路由在 `lib/ui/chat/markdown_link_actions.dart`，预览页仍是 `lib/ui/files/files_page.dart`（文本行号列不可选中，内容横向滚动；读取失败显示可行动的提示 + 重试，不做无限后台重试）。
+- 图片（`markdown_image.dart:131-200,518-522`）：`![alt](url)` 在正文里**不内联解码**，只显示一行「图标 + 文件名 + 工作区图片/host」入口；点击后工作区图复用 `FilePreviewPage`（路径/大小/缩放），网络与 `data:image` 用独立 `ImagePreviewPage`（`InteractiveViewer` 0.8–5×）。入口是卡片玻璃、圆角 10；列表滚动不再解码长截图。本 app 在 `lib/ui/chat/markdown_image.dart`。
 
 ---
 
@@ -266,6 +272,10 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 - 文字：15/1.45；单行垂直内边距 `max(4, (36 − 行高)/2)`；最多可见 2–6 行，按「键盘上方可用高度的 40%」折算（`composer.dart:173-178,494-495,591-613`）。
 - 输入条内部左右 6、上下 6；无附件键时左边 18（`composer.dart:748-750`）。
 - 大输入区外还有一层：错误/提示横幅、余额/安全模式、待办与目标条、活动条、插件胶囊，逐条间隔 8，各自 0 高时不占位（`chat_screen.dart:2246-2528`）。本 app 只保留错误/提示横幅与状态胶囊。
+- 模式胶囊：新对话空态（「开始新的对话」下方）和展开的输入框上方各一枚；stadium 描边、左右 8/上下 5，
+  13 图标 + 4 + labelSmall 中文模式名（最长 140，超出省略）+ 11 的 chevron；已开始会话改用锁图标。
+  点开 70% 屏高的「选择模式」列表（`lib/ui/chat/agent_preset_chip.dart`、`agent_preset_sheet.dart`）。
+  这是本 app 的补充：dsh-Go 的模式在抽屉品牌行，DSH 0.2.x 的 Agent 预设是会话级，放在新对话里更准确。
 
 ### 3.2 按钮状态
 
@@ -303,6 +313,11 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 4. **状态筛选**：胶囊行，间距 8，无会话时整行不占位（`app/lib/ui/shell/drawer/drawer_filter_bar.dart:18-31`）。
 5. **会话列表**：padding `10,4,10,16`（`app/lib/ui/shell/drawer/drawer_list.dart:51-52`）。
 6. **底部身份栏**（见 4.4）。
+
+本 app 的偏离（`lib/ui/shell/sessions_drawer.dart`）：品牌行右侧保留主机切换，下一行是
+「按目录筛选」；底部不再放主机身份栏，而是一行 `新建会话` 主按钮 + `已归档` 图标键 +
+`设置` 图标键，主按钮高 44，图标键 44。目录筛选默认跟随当前打开会话的 cwd，手动选其它
+目录或「全部目录」后固定，弹层里的「跟随当前会话」或主机切换可恢复默认。
 
 ### 4.3 会话行
 

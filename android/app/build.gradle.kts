@@ -84,3 +84,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // 通过 FileProvider 把缓存里的下载文件以 content:// 交给其他应用打开。
+    implementation("androidx.core:core:1.18.0")
+}

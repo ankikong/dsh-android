@@ -431,7 +431,7 @@ final result = await client.createWorkspace('/srv/project');
 - `SessionControlBaseline(Map<String, SessionProjections>)`：每个 generation 的完整基线，替换旧值。
 - `SessionControlProjection(sessionId, key, value, seq)`：单 key 增量；0.2.2 会用 `changes` 列表批量发多个 key。
 
-适合维护“所有会话的 running / 标题 / model / 权限”等投影。注意 `_resilient` 在断线后会重开，baseline 会再来；收到 baseline 要整体替换 map，而不是合并旧 map。
+适合维护“所有会话的 running / 标题 / model / 权限”等投影。注意 `_resilient` 在断线后会重开，baseline 会再来；baseline 表示该 generation 的完整投影，旧值应被替换。本 app 只把 `title`、`agentPreset`、`modelSelection`、`sessionListMetadata`、`permissions` 合进会话目录；`contextPressure` 等逐 token 投影不合并，否则侧栏会在流式输出时反复重建。
 
 ### 2.9 `hostEvents`：`$events` 的会话/状态事件
 
@@ -446,6 +446,31 @@ final result = await client.createWorkspace('/srv/project');
 | `SessionErrorEvent` | `sessionId`, `message` | toast/banner |
 
 解析见 `src/models.dart:2029-2058`。这些事件不包含“归档”信息；归档仍然走 `watchWorkspaces()`。
+
+### 2.10 Agent 预设（模式）
+
+`dsh_client` 的 `features_api` / `editors_api` 已经封装：
+
+```dart
+Future<List<AgentPresetInfo>> listAgentPresets();
+Future<String> selectAgentPreset(String sessionId, String preset);
+Future<SessionCreated> createSession({String? agentPreset, ...});
+```
+
+| API | wire | 语义 |
+|---|---|---|
+| `listAgentPresets()` | `agentPresets/list` | 内置 `standard`/`ptc`/`minimal`/`cordis` 只返回 id（`name`/`description` 为 null），客户端要补中文名；`isDefault` 是 Host 当前的新任务默认值。 |
+| `selectAgentPreset()` | `agentPresets/select` | 只对**空白会话**有效；会话第一轮开始后返回 `agent-preset/locked`（“This session has already started”）。 |
+| `createSession(agentPreset:)` | `session/create` | 创建时可直接指定模式；不传则用 Host 默认值。 |
+
+会话的当前模式在投影 `agentPreset`；是否还没开始看 `sessionListMetadata.blank`。注意
+`SessionSummary.blank` 是 `session/list` 的**顶层字段**，不是每次都由投影重算；合并
+`session/control` 时必须用 `sessionListMetadata.blank` 同步它，否则已开始的会话会一直按
+“空白会话”处理（模式胶囊不会锁）。`session/control` 会在 `selectAgentPreset` 后推
+`agentPreset`，但已打开的 `watch()` 快照不会重发，所以 UI 要读会话目录/control，
+而不是只读 `ChatTranscript.projections`。
+
+本 app 的用法：新对话页与输入框上方显示模式胶囊，空白会话点击切换，开始后只读并解释原因；不把模式塞进 `session/rename` 或权限预设。
 
 ---
 
@@ -578,6 +603,11 @@ final sub = client.watch(sessionId).listen((event) {
 | `turns` | `TurnTrace` 列表（耗时/工具/审批） |
 | `connectionState` | 最近一次 `ConnectionStateEvent` 的状态 |
 
+`projections` 是 follow **快照**里的值，不随 `todo/write`、`turn/start`、`goal/change` 更新；
+待办与目标必须读 `transcript.todos` / `transcript.goal`（按事件折叠）。直接读
+`transcript.projections.todos` 会把上一轮/上一次快照的待办一直留在页面上，`turn/start` 也不会清空
+（dsh-Go 的 `chat_state.dart` 同样用 `_transcript.todos`）。
+
 ### 3.4 `items` 的类型
 
 `src/transcript.dart:16-163`：
@@ -676,6 +706,26 @@ transcript.prependHistory(page);   // 按 seq 合并，更新 hasMoreHistory
 - 401/403 或 `DshCarrierRefusedException`：等下一个 ready generation（重新登录后 `mux.reconnect`）。
 - `DshTransportException` / `DshProtocolException` / HTTP 5xx/408/429 / `gateway/internal` / `details.retryable`：退避重试；连续 6 次无 snapshot 结束 watch。
 - 其它 Host 终态错误（如 `session/not-found`）：watch 以 error 结束，UI 显示并离开。
+
+### 3.8 交付事件（`deliverables/presented`）
+
+`present` 工具成功（tool result 不是 error）后，Host 在会话日志里追加一条 durable 事件：
+
+```json
+{"seq": 19, "type": "deliverables/presented", "data": {
+  "turn": 1, "callId": "call_…", "files": [{"path": "/abs/report.md", "description": "调研报告"}]
+}}
+```
+
+- 只声明路径与可选说明，**不复制文件内容**；新数据是绝对路径，旧数据可能相对会话 cwd。
+- 审阅/计费语义上没有 surface 影响，但走 durable 事件流：`watch()` 与 `session/page` 都会交付，
+  `ChatTranscript.events` 保留为 `UnknownEvent`（`SessionLogEvent.fromJson` 不特判）。
+- 解析不要自己写：`presentedFilesOf(event)` 校验单条事件，`presentedByTurn(events)` 按 `turn`
+  去重归组（同一轮同路径保留最新声明）。
+- 这是唯一随事件直接返回的“本轮交付物”。`workspace/changes` 只带 `turn`，摘要与逐文件 diff
+  由 Host 的 `workspaceChanges` 服务提供（Web 通过 `GET /api/changes.summary?sessionId=…&seq=…`），
+  且只在会话存活期间可读；本 app 暂未接改动卡。
+- 卡的数据流见 `ARCHITECTURE.md` §4.5；代码入口 `lib/ui/chat/deliverables_card.dart`。
 
 ---
 
@@ -887,7 +937,7 @@ Future<ModelCatalog> listModels()
 
 | 字段 | 含义 |
 |---|---|
-| `defaultSelection` | 从未选过 model 的会话使用的默认 |
+| `defaultSelection` | 从未选过 model 的会话使用的默认；**新建会话第一次请求前投影 `modelSelection` 还是空的，输入框必须回退到这里** |
 | `routableProviders` | 当前有可用 model 的 provider id |
 | `groups` | `List<ProviderGroup>`，按 provider 分组 |
 | `failures` | `List<({String provider, String name, String message})>`，目录读取失败项 |
@@ -938,6 +988,7 @@ Future<ModelSelectionResult> setModelResult(
 语义：
 
 - 选择是**会话级**；下一次请求使用 `SessionProjections.nextModel`（`src/models.dart:568-571`）。
+- 会话尚未选择时，生效模型 = `SessionProjections.nextModel ?? ModelCatalog.defaultSelection`。`session/control` 在首轮后推 `modelSelection`，所以已打开页面不需要等重启。
 - 保存“下一会话默认”失败不会撤销已接受的会话选择（`src/session_api.dart:760-762`）。
 - 不可用路由会直接失败；UI 应把 `provider/model/reasoningEffort` 作为不可变三元组。
 
@@ -1000,6 +1051,16 @@ Future<DirectoryListing> listDirectory([String? path])
 - `listWorkspace` 的 `path` 为空表示根（wire `'.'`）；其它相对路径相对于会话工作区根。
 - `readWorkspaceText` / `readWorkspaceWindow` / `statFile` / `readFile` 的 `path` 可以是绝对路径，也可以是相对会话工作区/工作目录的路径（`src/workspace_api.dart:19-20`、`src/files_api.dart:53-54`）。
 - `statFile` 注释说“工作区外的文件也允许”；`workspace_api` 头部说 workspace-scoped。两者是否完全一致**未确认**，UI 应对 `workspace-file/not-allowed` 做兜底，不要假设绝对路径一定可读。
+
+**聊天里的文件链接**：UI 先按 dsh-Go 的规则把 Markdown destination 解析成工作区路径
+（`lib/ui/chat/markdown_links.dart`），相对路径用会话 `cwd` 展开；裸域名再 `statFile` 一次，
+有同名文件就预览，否则问用户要不要开浏览器。预览仍走 `readWorkspaceText`
+（`not-text` / `too-large` 时退 `readWorkspaceWindow`）。`path:12` 这类行号后缀是 UI 层
+剥掉的，Host 的 `workspaceFiles/*` 只认文件名。
+
+**回复里的图片**：正文只画入口，点开后才读。工作区图片复用文件预览页的
+`readWorkspaceText`/`readWorkspaceWindow`（`readBytes` 单窗 2 MiB，客户端自动分窗）；
+`http(s)`/`data:image` 不走 Host。
 
 **错误码**（`src/workspace_api.dart:201-205`、`src/files_api.dart:83-89`、`201-204`）：
 

@@ -6,6 +6,7 @@ import '../../state/connection.dart';
 import '../../state/hosts.dart';
 import '../common/backdrop.dart';
 import '../common/glass_card.dart';
+import '../common/sheet_list.dart';
 import '../theme/theme.dart';
 import 'host_form.dart';
 import 'host_pages.dart';
@@ -192,56 +193,43 @@ Future<void> showHostSwitcher(BuildContext context, WidgetRef ref) async {
   final selected = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (context) {
       final colors = DshColors.of(context);
       final text = Theme.of(context).textTheme;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
-                children: [
-                  Text('切换主机', style: text.titleMedium),
-                  const Spacer(),
-                  Text(
-                    '${hosts.hosts.length} 台',
-                    style: text.labelSmall?.copyWith(
-                      color: colors.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            for (final host in orderedHosts(hosts))
-              ListTile(
-                leading: Icon(
-                  host.id == hosts.activeId
-                      ? AppIcons.selected
-                      : AppIcons.browser,
-                ),
-                title: Text(host.name),
-                subtitle: Text(
-                  host.shortAddress,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () => Navigator.of(context).pop(host.id),
-              ),
-            ListTile(
-              leading: const Icon(AppIcons.add),
-              title: const Text('添加主机'),
-              onTap: () => Navigator.of(context).pop('__add__'),
-            ),
-            ListTile(
-              leading: const Icon(AppIcons.settings),
-              title: const Text('管理主机'),
-              onTap: () => Navigator.of(context).pop('__settings__'),
-            ),
-            const SizedBox(height: 8),
-          ],
+      return ListSheet(
+        title: '切换主机',
+        trailing: Text(
+          '${hosts.hosts.length} 台',
+          style: text.labelSmall?.copyWith(color: colors.textTertiary),
         ),
+        children: [
+          for (final host in orderedHosts(hosts))
+            ListTile(
+              leading: Icon(
+                host.id == hosts.activeId
+                    ? AppIcons.selected
+                    : AppIcons.browser,
+              ),
+              title: Text(host.name),
+              subtitle: Text(
+                host.shortAddress,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => Navigator.of(context).pop(host.id),
+            ),
+          ListTile(
+            leading: const Icon(AppIcons.add),
+            title: const Text('添加主机'),
+            onTap: () => Navigator.of(context).pop('__add__'),
+          ),
+          ListTile(
+            leading: const Icon(AppIcons.settings),
+            title: const Text('管理主机'),
+            onTap: () => Navigator.of(context).pop('__settings__'),
+          ),
+        ],
       );
     },
   );

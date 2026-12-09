@@ -1,13 +1,20 @@
 package cn.ankikong.dsh_android
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val channelName = "dsh/notifications"
@@ -44,6 +51,85 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILES_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openFile" -> openFile(call.argument("path"), result)
+                    "canInstallPackages" -> result.success(canRequestPackageInstalls())
+                    "openInstallSettings" -> openInstallSettings(result)
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /// 把缓存/下载目录里的文件通过 FileProvider 交给系统选择器，让其他应用打开。
+    private fun openFile(path: String?, result: MethodChannel.Result) {
+        if (path.isNullOrEmpty()) {
+            result.error("bad-path", "缺少临时文件路径", null)
+            return
+        }
+        val root = File(cacheDir, "open").canonicalFile
+        val file = File(path).canonicalFile
+        if (!file.path.startsWith(root.path + File.separator) || !file.isFile) {
+            result.error("not-found", "临时文件不存在，请重新下载", null)
+            return
+        }
+        val extension = file.extension.lowercase(Locale.ROOT)
+        val isPackage = extension == "apk"
+        if (isPackage && !canRequestPackageInstalls()) {
+            result.error("install-permission", "请先允许本应用安装未知应用", null)
+            return
+        }
+        val mime = if (isPackage) {
+            "application/vnd.android.package-archive"
+        } else {
+            MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(extension)
+                ?: "application/octet-stream"
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            // APK 直接交给系统安装器；其他文件仍用选择器，避免多一层无用选择。
+            if (isPackage) {
+                startActivity(intent)
+            } else {
+                startActivity(Intent.createChooser(intent, "用其他应用打开"))
+            }
+            result.success(null)
+        } catch (e: ActivityNotFoundException) {
+            result.error("no-app", "没有能打开这个文件的应用", null)
+        } catch (e: IllegalArgumentException) {
+            result.error("bad-path", "无法把这个临时文件交给其他应用", null)
+        } catch (e: SecurityException) {
+            result.error("denied", "系统拒绝了文件访问权限", null)
+        }
+    }
+
+    /// Android 8+ 的「安装未知应用」是每个应用单独的应用操作，不是一次性授权。
+    private fun canRequestPackageInstalls(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    /// 打开本应用的「安装未知应用」设置页，返回后由用户再点一次打开。
+    private fun openInstallSettings(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            result.success(false)
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            result.success(true)
+        } catch (e: ActivityNotFoundException) {
+            result.error("no-settings", "没有找到安装未知应用的设置页", null)
+        }
     }
 
     private fun areNotificationsEnabled(): Boolean {
@@ -83,6 +169,7 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val FILES_CHANNEL = "dsh/files"
         private const val PERMISSION_REQUEST = 4102
     }
 }

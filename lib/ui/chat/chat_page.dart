@@ -3,10 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/chat.dart';
+import '../../state/agent_presets.dart';
+import '../../state/models.dart';
 import '../../state/sessions.dart';
+import '../common/format.dart';
+import '../files/files_page.dart';
 import '../theme/theme.dart';
 import 'approval_card.dart';
+import 'agent_preset_chip.dart';
+import 'chat_session_scope.dart';
 import 'composer.dart';
+import 'deliverables_card.dart';
 import 'dock_bars.dart';
 import 'chat_entries.dart';
 import 'message_rows.dart';
@@ -114,8 +121,35 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final hasLoadOlder = snapshot.hasMore;
     final approvals = snapshot.approvals.values.toList();
     final questions = snapshot.questions.values.toList();
-    final entries = buildChatEntries(snapshot.items, snapshot.turns);
+    final entries = buildChatEntries(
+      snapshot.items,
+      snapshot.turns,
+      presented: snapshot.presentedByTurn,
+    );
     final waitingForModel = snapshot.waitingForFirstToken;
+    final sessionMeta = ref.watch(
+      sessionsProvider.select((state) {
+        final session = state.value?.byId(widget.sessionId);
+        return (
+          cwd: session?.cwd,
+          blank: session?.blank,
+          preset: session?.projections.agentPreset,
+          projections: session?.projections,
+        );
+      }),
+    );
+    final cwd = sessionMeta.cwd;
+    final presets = ref.watch(agentPresetProvider).value;
+    final agentPreset = effectiveAgentPresetId(
+      sessionPreset: sessionMeta.preset ?? snapshot.agentPreset,
+      presets: presets,
+    );
+    final agentPresetLocked = sessionMeta.blank == false;
+    final model = effectiveModelSelection(
+      live: snapshot.model,
+      projections: sessionMeta.projections,
+      hostDefault: ref.watch(modelCatalogProvider).value?.defaultSelection,
+    );
     final itemCount =
         (hasLoadOlder ? 1 : 0) +
         entries.length +
@@ -135,7 +169,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   snapshot.pending.isEmpty)
                 const Center(child: CircularProgressIndicator())
               else if (itemCount == 0)
-                const _ChatEmpty()
+                _ChatEmpty(
+                  sessionId: widget.sessionId,
+                  agentPreset: agentPreset,
+                  agentPresetLocked: agentPresetLocked,
+                )
               else
                 Center(
                   child: ConstrainedBox(
@@ -151,62 +189,68 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         }
                         return false;
                       },
-                      child: ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                        itemCount: itemCount,
-                        itemBuilder: (context, index) {
-                          var i = index;
-                          if (hasLoadOlder) {
-                            if (i == 0) {
-                              return Center(
-                                child: TextButton(
-                                  onPressed: _loadingOlder ? null : _loadOlder,
-                                  child: _loadingOlder
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Text('加载更早的消息'),
-                                ),
+                      child: ChatSessionScope(
+                        sessionId: widget.sessionId,
+                        baseDir: cwd,
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                          itemCount: itemCount,
+                          itemBuilder: (context, index) {
+                            var i = index;
+                            if (hasLoadOlder) {
+                              if (i == 0) {
+                                return Center(
+                                  child: TextButton(
+                                    onPressed: _loadingOlder
+                                        ? null
+                                        : _loadOlder,
+                                    child: _loadingOlder
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Text('加载更早的消息'),
+                                  ),
+                                );
+                              }
+                              i--;
+                            }
+                            if (i < entries.length) {
+                              return _entryWidget(entries[i], cwd);
+                            }
+                            i -= entries.length;
+                            if (i < snapshot.pending.length) {
+                              final prompt = snapshot.pending[i];
+                              return PendingPromptRow(
+                                key: ValueKey('pending-${prompt.requestId}'),
+                                prompt: prompt,
                               );
                             }
-                            i--;
-                          }
-                          if (i < entries.length) {
-                            return _entryWidget(entries[i]);
-                          }
-                          i -= entries.length;
-                          if (i < snapshot.pending.length) {
-                            final prompt = snapshot.pending[i];
-                            return PendingPromptRow(
-                              key: ValueKey('pending-${prompt.requestId}'),
-                              prompt: prompt,
-                            );
-                          }
-                          i -= snapshot.pending.length;
-                          if (i < approvals.length) {
-                            final request = approvals[i];
-                            return ApprovalCard(
-                              key: ValueKey('approval-${request.eventId}'),
-                              sessionId: widget.sessionId,
-                              request: request,
-                            );
-                          }
-                          i -= approvals.length;
-                          if (i < questions.length) {
-                            final request = questions[i];
-                            return QuestionCard(
-                              key: ValueKey('question-${request.eventId}'),
-                              sessionId: widget.sessionId,
-                              request: request,
-                            );
-                          }
-                          return const WaitingForModelRow();
-                        },
+                            i -= snapshot.pending.length;
+                            if (i < approvals.length) {
+                              final request = approvals[i];
+                              return ApprovalCard(
+                                key: ValueKey('approval-${request.eventId}'),
+                                sessionId: widget.sessionId,
+                                request: request,
+                              );
+                            }
+                            i -= approvals.length;
+                            if (i < questions.length) {
+                              final request = questions[i];
+                              return QuestionCard(
+                                key: ValueKey('question-${request.eventId}'),
+                                sessionId: widget.sessionId,
+                                request: request,
+                              );
+                            }
+                            return const WaitingForModelRow();
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -246,9 +290,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               sessionId: widget.sessionId,
               running: snapshot.running,
               inboxCount: snapshot.inbox.length,
-              model: snapshot.model,
+              model: model,
               usage: snapshot.usage,
               permissionPreset: snapshot.permissionPreset,
+              agentPreset: agentPreset,
+              agentPresetLocked: agentPresetLocked,
             ),
           ),
         ),
@@ -256,7 +302,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Widget _entryWidget(ChatEntry entry) => switch (entry) {
+  void _openPresented(PresentedFile file, String? cwd) {
+    final path = resolveSessionPath(file.path, cwd: cwd);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FilePreviewPage(
+          sessionId: widget.sessionId,
+          path: path,
+          name: basenameOf(path),
+        ),
+      ),
+    );
+  }
+
+  Widget _entryWidget(ChatEntry entry, String? cwd) => switch (entry) {
     ChatItemEntry(:final item) => switch (item) {
       UserChatItem() => UserMessageRow(key: ValueKey(item.key), item: item),
       AssistantChatItem() => AssistantMessageRow(
@@ -280,7 +339,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     TurnProcessEntry() => TurnProcessMessageRow(
       key: ValueKey(entry.key),
       entry: entry,
-      builder: _entryWidget,
+      builder: (child) => _entryWidget(child, cwd),
+    ),
+    TurnDeliverablesEntry(:final files) => DeliverablesCard(
+      key: ValueKey(entry.key),
+      files: files,
+      onOpen: (file) => _openPresented(file, cwd),
     ),
     TurnFooterEntry() => TurnFooterMessageRow(
       key: ValueKey(entry.key),
@@ -373,43 +437,81 @@ class _ErrorBar extends StatelessWidget {
 }
 
 class _ChatEmpty extends StatelessWidget {
-  const _ChatEmpty();
+  const _ChatEmpty({
+    required this.sessionId,
+    required this.agentPreset,
+    required this.agentPresetLocked,
+  });
+
+  final String sessionId;
+  final String? agentPreset;
+  final bool agentPresetLocked;
 
   @override
   Widget build(BuildContext context) {
     final colors = DshColors.of(context);
     final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                AppIcons.chat,
-                size: 26,
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 键盘弹出或横屏时可用高度会小于空态内容；允许滚动，避免 Column
+        // 被压缩成 overflow（模式行加入后更容易触发）。
+        final minHeight = constraints.maxHeight - 60;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(30),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: minHeight > 0 ? minHeight : 0,
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      AppIcons.chat,
+                      size: 26,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('开始新的对话', style: text.titleMedium),
+                  const SizedBox(height: 6),
+                  Text(
+                    '消息、工具调用和文件都在你的主机上处理。',
+                    style: text.bodySmall?.copyWith(color: colors.textTertiary),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AgentPresetChip(
+                        sessionId: sessionId,
+                        presetId: agentPreset,
+                        locked: agentPresetLocked,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        agentPresetLocked ? '模式已固定' : '开始前可切换',
+                        style: text.labelSmall?.copyWith(
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            Text('开始新的对话', style: text.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              '消息、工具调用和文件都在你的主机上处理。',
-              style: text.bodySmall?.copyWith(color: colors.textTertiary),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
