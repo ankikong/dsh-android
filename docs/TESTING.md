@@ -300,3 +300,16 @@ provider key。
 
 未跑：真机 UI 的点按端到端（按键切换/发送调用已由 widget 覆盖，Host 侧接收已由协议探针覆盖；本机
 设备可用，但本次没做 UI 自动化）。Host 拒绝 `steer` 时的错误文案沿用输入条通用「发送失败」提示。
+
+### 2026-12-10，v1.0.1 发布构建
+
+`pubspec.yaml` 升到 `1.0.1+2`（首个发布，此前无 tag）。
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| Release（universal） | `tool/build_apk.sh --release --both` | `app-release.apk` 84.9 MB；`aapt2 dump badging`：`versionCode='2'`、`versionName='1.0.1'`；`apksigner` 证书 `CN=DSH Android, OU=Release, O=ankikong` |
+| Release（arm64） | 同上 | `app-release-arm64.apk` 29.6 MB，`versionCode`/`versionName` 与证书同上 |
+| 覆盖安装 | `adb -s 127.0.0.1:5555 install -r app-release.apk` | 从 1.0.0（versionCode 1）原地升到 1.0.1（versionCode 2），签名一致 |
+| 启动 | `am start -n cn.ankikong.dsh/cn.ankikong.dsh_android.MainActivity` | 进程存活，`topResumedActivity` 为该 Activity |
+
+未跑：真机（Redmi Note 5）；CI 发版工作流（tag 由工作流自动创建）。
