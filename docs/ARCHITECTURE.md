@@ -51,7 +51,7 @@ lib/
     drafts.dart             按「主机 + 会话」保存草稿
     attachments.dart        工具结果里的 durable 图片
     notifications.dart      通知 / 前台保活设置
-    usage.dart              用量与上下文压力折叠
+    usage.dart              用量/上下文压力折叠；打开会话叠 session/control 用量帧
     settings.dart           外观偏好
   ui/
     theme/                  移植的 dsh-Go 设计令牌（配色/字体/圆角/玻璃/动效）

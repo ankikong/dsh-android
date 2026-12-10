@@ -204,8 +204,13 @@ class _UsageCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           _Line('输入', formatTokens(usage.input)),
-          _Line('输出', formatTokens(usage.output)),
+          _Line('未缓存输入', formatTokens(usage.uncachedInput)),
           _Line('缓存读取', formatTokens(usage.cacheRead)),
+          if (usage.cacheWrite > 0)
+            _Line('缓存写入', formatTokens(usage.cacheWrite)),
+          if (usage.cacheHitRate != null)
+            _Line('缓存命中', formatPercent(usage.cacheHitRate!)),
+          _Line('输出', formatTokens(usage.output)),
           if (usage.turns != null) _Line('轮次', '${usage.turns}'),
           if (usage.llmMs != null)
             _Line('模型耗时', formatDuration(Duration(milliseconds: usage.llmMs!))),

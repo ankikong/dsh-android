@@ -367,11 +367,22 @@ UI 应在确认框里明确“永久删除不可恢复”，并在不支持时�
 | `blank` | sessionListMetadata.blank |
 | `queuedMessages` | inbox 的 `next-turn` + `next-step` 消息 |
 | `inbox` | `{'next-turn': [...], 'next-step': [...]}` |
-| `tokenUsage` | 原始 map |
+| `tokenUsage` | 原始 map：`uncachedInputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`，均为会话累计值 |
 | `imageLimits` | 原始 map，图片数量/大小限制 |
 | `withValue(key, value, seq)` | 合并 `session/control` 的一帧，旧 seq 不覆盖 |
 
 `SessionSummary.projections` 是列表行的**部分/可能过期**的 hints；聊天页/设置页需要准确值时调 `projections(sessionId)` 或用 `watchSessionControl()`。
+
+`tokenUsage` 由 Host 的 token-meter 折叠每个 Assistant settlement 的 provider 原始 usage
+（`dsh-token-meter`: `inputTokens` → `uncachedInputTokens`，`cacheReadTokens` /
+`cacheWriteTokens` 原样，retry 的 `llm/retry-started` 会替换上一次尝试而不是叠加）。字段可以缺席，本 app 缺省成 0；
+`cacheReadTokens` / `cacheWriteTokens` 全 0 时既可能没有缓存流量，也可能 provider 不报缓存，无法区分。
+
+派生值在客户端算（与 DSH Web 统计页 `cacheHit` 同式）：
+
+- 输入 = `uncachedInputTokens + cacheReadTokens + cacheWriteTokens`（`SessionUsage.input`）。
+- 缓存命中率 = `cacheReadTokens / 输入`；分母含缓存读，天然在 (0, 1]。
+- 上下文压力分母是 `contextPressure.contextWindow`（`request/context` 报），不是 `tokenUsage`。
 
 ### 2.7 `watchWorkspaces()`：工作区与归档集合
 
@@ -431,7 +442,9 @@ final result = await client.createWorkspace('/srv/project');
 - `SessionControlBaseline(Map<String, SessionProjections>)`：每个 generation 的完整基线，替换旧值。
 - `SessionControlProjection(sessionId, key, value, seq)`：单 key 增量；0.2.2 会用 `changes` 列表批量发多个 key。
 
-适合维护“所有会话的 running / 标题 / model / 权限”等投影。注意 `_resilient` 在断线后会重开，baseline 会再来；baseline 表示该 generation 的完整投影，旧值应被替换。本 app 只把 `title`、`agentPreset`、`modelSelection`、`sessionListMetadata`、`permissions` 合进会话目录；`contextPressure` 等逐 token 投影不合并，否则侧栏会在流式输出时反复重建。
+适合维护“所有会话的 running / 标题 / model / 权限”等投影。注意 `_resilient` 在断线后会重开，baseline 会再来；baseline 表示该 generation 的完整投影，旧值应被替换。本 app 的**会话目录**只把 `title`、`agentPreset`、`modelSelection`、`sessionListMetadata`、`permissions` 合进列表；`contextPressure` 等逐 token 投影不合并，否则侧栏会在流式输出时反复重建。
+
+打开中的**聊天页**另订一份 `watchSessionControl()`（`ChatController`）：`watch()` 的 `session/follow` 快照只在订阅时给一次投影，之后 Host 只推增量帧，所以圆环/用量弹层必须把 `tokenUsage`、`contextPressure`、`contextBreakdown`、`sessionStats` 叠到快照上（`lib/state/usage.dart` 的 `LiveUsageProjections`）。帧按 `seq` 与快照的 `asOfSeq` 比较：只有更新的帧生效，重连基线不会把新值盖回去。会话目录与聊天页各读各的，互不重建。
 
 ### 2.9 `hostEvents`：`$events` 的会话/状态事件
 

@@ -126,10 +126,12 @@ class ChatController extends Notifier<ChatSnapshot> {
 
   late ChatTranscript _transcript;
   StreamSubscription<DshEvent>? _sub;
+  StreamSubscription<SessionControlUpdate>? _controlSub;
   Timer? _flush;
   bool _loadingOlder = false;
   bool _publishScheduled = false;
   final _pending = <PendingPrompt>[];
+  final _liveUsage = LiveUsageProjections();
   DshConnectionState? _connectionState;
   Object? _watchError;
   ModelSelection? _modelOverride;
@@ -139,12 +141,14 @@ class ChatController extends Notifier<ChatSnapshot> {
     final conn = ref.watch(connectionProvider).value;
     _transcript = ChatTranscript();
     _pending.clear();
+    _liveUsage.clear();
     _connectionState = null;
     _watchError = null;
     _modelOverride = null;
     ref.onDispose(() {
       _flush?.cancel();
       unawaited(_sub?.cancel());
+      unawaited(_controlSub?.cancel());
     });
     if (conn == null) {
       _watchError = '未连接主机';
@@ -160,10 +164,36 @@ class ChatController extends Notifier<ChatSnapshot> {
           },
           onDone: () => _schedulePublish(),
         );
+    // 快照只在订阅时给一次投影，之后用量只从 `session/control` 增量帧来。
+    _controlSub = conn.client.watchSessionControl().listen(
+      _onControl,
+      onError: (Object _) {
+        // 用量是辅助信息：控制流断开时圆环停在快照值，不影响收发。
+      },
+    );
     return const ChatSnapshot();
   }
 
   DshClient? get _client => ref.read(connectionProvider).value?.client;
+
+  void _onControl(SessionControlUpdate update) {
+    switch (update) {
+      case SessionControlBaseline(:final projections):
+        final baseline = projections[sessionId];
+        if (baseline == null) return;
+        _liveUsage.applyBaseline(baseline);
+        _schedulePublish();
+      case SessionControlProjection(
+        sessionId: final id,
+        :final key,
+        :final value,
+        :final seq,
+      ):
+        if (id != sessionId) return;
+        if (!_liveUsage.applyFrame(key, value, seq)) return;
+        _schedulePublish();
+    }
+  }
 
   void _onEvent(DshEvent event) {
     try {
@@ -213,7 +243,9 @@ class ChatController extends Notifier<ChatSnapshot> {
       model: _modelOverride ?? _transcript.projections.nextModel,
       agentPreset: _transcript.projections.agentPreset,
       turns: _transcript.turns,
-      usage: SessionUsage.fromValues(_transcript.projections.values),
+      usage: SessionUsage.fromValues(
+        _liveUsage.valuesOver(_transcript.projections),
+      ),
       permissionPreset: _transcript.projections.permissionPreset,
       waitingForFirstToken: _transcript.waitingForFirstToken,
       goal: _transcript.goal,

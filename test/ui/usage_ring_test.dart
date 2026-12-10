@@ -37,4 +37,39 @@ void main() {
     );
     expect(find.text('完全权限'), findsOneWidget);
   });
+
+  testWidgets('用量弹层显示未缓存输入与缓存命中率', (tester) async {
+    const usage = SessionUsage(
+      uncachedInput: 20,
+      cacheRead: 180,
+      cacheWrite: 10,
+      output: 8,
+      pressureTokens: 250,
+      projectedTokens: 250,
+      contextWindow: 1000,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLightTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showUsageSheet(context, usage: usage),
+              child: const Text('打开用量'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开用量'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未缓存输入'), findsOneWidget);
+    expect(find.text('20'), findsOneWidget);
+    expect(find.text('缓存命中'), findsOneWidget);
+    expect(find.text('86%'), findsOneWidget);
+    expect(find.text('缓存写入'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+  });
 }

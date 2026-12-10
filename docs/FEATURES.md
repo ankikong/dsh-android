@@ -54,7 +54,7 @@
 | F3.11 | 完成轮折叠 / 孤儿工具过滤 | 正常结束轮收成一行；历史窗口外 `tool` 占位不显示 | DONE（对照 dsh-Go `TurnProcessRow`；真实 Host 验证） |
 | F3.12 | 实时思考自动展开 | 思考中自动显示滚动窗口，结束后收为预览 | DONE（widget 测试 + 真机） |
 | F3.13 | 斜杠命令面板 | `/` 唤起；`/new` `/model`、Host compact/permission/plan/goal | DONE（真机面板与过滤；Host 缺 commands/list 时回退内置） |
-| F3.14 | 上下文圆环 / 用量 | 显示百分比，点开 token 明细 | DONE（contextPressure/contextBreakdown；真机验证） |
+| F3.14 | 上下文圆环 / 用量 | 显示百分比，点开 token 明细（含未缓存输入/缓存命中率） | DONE（快照 + `session/control` 实时帧叠 contextPressure/contextBreakdown/tokenUsage；单测；真机待补） |
 | F3.15 | 最终回答工具栏 | 步数/耗时 + 复制/选择文本复制 | DONE（每轮回答下；真机菜单） |
 | F3.16 | 折叠保留用户输入 / 输入框折叠态 | 用户输入永远外露；未聚焦时输入框收成单行 | DONE（widget 测试 + 真机） |
 | F3.17 | 工具详情 / 图片预览 / 等待提示 | bash 命令+超时；read_image 缩略图/全屏；首 token 等待提示 | DONE（widget 测试；真实 Host 图片 part 验证） |

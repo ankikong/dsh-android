@@ -86,7 +86,7 @@ flutter doctor
 | Goal/Todo/子代理 | `test/ui/dock_bars_test.dart` / `test/ui/message_rows_test.dart` | 目标条、待办 1/3+展开、subagent 结果解析与打开回调 |
 | 工具详情/等待 | `test/state/waiting_test.dart` / `test/ui/message_rows_test.dart` | 仅请求已开始且无首 token 时 `waitingForFirstToken=true`；收到 reasoning 或 turn 结束后为 false；bash description/命令/超时 |
 | 图片预览 | `test/ui/tool_images_test.dart` + 真实 Host `read_image` | resultParts 含 `ImagePart`；缩略图点击打开 `InteractiveViewer` 全屏 |
-| 权限/用量/脚注 | `test/state/usage_test.dart` / `test/ui/usage_ring_test.dart` / `test/ui/turn_footer_test.dart` | 上下文 25%、权限中文名、最终回答下方「步数 · 耗时」与复制菜单；真机 40% 环、用量弹层、权限弹层 |
+| 权限/用量/脚注 | `test/state/usage_test.dart` / `test/ui/usage_ring_test.dart` / `test/ui/turn_footer_test.dart` | 上下文 25%、权限中文名、最终回答下方「步数 · 耗时」与复制菜单；`LiveUsageProjections` 叠帧/旧帧丢弃/切会话清空；真机 40% 环、用量弹层、权限弹层 |
 | 主机 Header/HTTP | `test/client/connection_test.dart` / `web_host_test.dart` | http 地址允许；空 token 匿名尝试；headers 进 secure storage 并传给连接器 |
 | 输入焦点/折叠 | 真机操作 | 点顶栏/菜单/抽屉返回后不自动弹键盘；未聚焦时输入框为单行 `＋ / 提示 / 圆环 / 发送`；用户提示词在折叠轮上方外露 |
 | 真机远程 Host | 2026-12-08 实际 `dsh web` | 完成轮显示「已完成 · 13 次工具调用」；孤儿工具不再成排；目录筛选显示「全部目录 48」 |
@@ -296,7 +296,7 @@ provider key。
 | 窄屏溢出 | 360dp（1080×1920 @3x）临时探针 | 修复前运行中展开输入条 `RenderFlex overflowed by 45px`，发送键右边缘 389 > 360；修模型胶囊为剩余宽度 + 文字省略后无异常，右边缘 344 |
 | 协议 | 临时 `dsh web` 0.2.3-alpha.4 + `tool/mock_openai_server.dart` + `tool/queue_steer_probe.dart` | 慢速流式回复运行中，`queue` / `steer` 均 accepted；inbox 里 `queue` → `next-turn`（steering=false），`steer` → `next-step`（steering=true）；输出 `RESULT queue_in_next_turn=true steer_in_next_step=true` |
 | 静态检查 | `flutter analyze` | No issues found |
-| 全量 | `flutter test` | 172 项通过 |
+| 全量 | `flutter test` | 179 项通过 |
 
 未跑：真机 UI 的点按端到端（按键切换/发送调用已由 widget 覆盖，Host 侧接收已由协议探针覆盖；本机
 设备可用，但本次没做 UI 自动化）。Host 拒绝 `steer` 时的错误文案沿用输入条通用「发送失败」提示。
