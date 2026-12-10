@@ -114,6 +114,15 @@ class _ComposerState extends ConsumerState<Composer> {
   }
 
   @override
+  void didUpdateWidget(covariant Composer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 一轮结束后回到排队：上一轮选的「插话」只对进行中的那轮有效。
+    if (!widget.running && _mode != PromptMode.queue) {
+      _mode = PromptMode.queue;
+    }
+  }
+
+  @override
   void dispose() {
     _draftTimer?.cancel();
     final hostId = _hostId;
@@ -138,6 +147,18 @@ class _ComposerState extends ConsumerState<Composer> {
 
   bool get _canSend =>
       !_uploading && (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
+
+  /// 生成中没有可发送内容时，主键才是停止；一有文字/附件就变回发送，
+  /// 走「排队」或「插话」，不再让用户只能干等本轮结束。
+  bool get _showStop => widget.running && !_canSend;
+
+  String get _hintText => widget.running ? '生成中 · 输入后可插话或排队' : '给 DSH 发消息…';
+
+  String get _sendTooltip => !widget.running
+      ? '发送'
+      : _mode == PromptMode.steer
+      ? '插话发送'
+      : '排队发送';
 
   Future<void> _pickFiles() async {
     if (_uploading) return;
@@ -409,9 +430,7 @@ class _ComposerState extends ConsumerState<Composer> {
                             height: 1.4,
                           ),
                           decoration: InputDecoration(
-                            hintText: widget.running
-                                ? '继续输入，或停止本轮'
-                                : '给 DSH 发消息…',
+                            hintText: _hintText,
                             filled: false,
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
@@ -437,57 +456,66 @@ class _ComposerState extends ConsumerState<Composer> {
                               ),
                               icon: const Icon(AppIcons.add, size: 21),
                             ),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: () => showModelSheet(
-                                context,
-                                ref,
-                                widget.sessionId,
-                                widget.model,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.codeWellHeader.withValues(
-                                    alpha: 0.7,
-                                  ),
+                            // 占满中间剩余宽度再左对齐：模型名太长或屏幕太窄时
+                            // 只压缩胶囊里的文字，不会把右侧模式/发送键挤出屏幕。
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: InkWell(
                                   borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      AppIcons.generating,
-                                      size: 12,
-                                      color: colors.textTertiary,
+                                  onTap: () => showModelSheet(
+                                    context,
+                                    ref,
+                                    widget.sessionId,
+                                    widget.model,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 5,
                                     ),
-                                    const SizedBox(width: 4),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 130,
+                                    decoration: BoxDecoration(
+                                      color: colors.codeWellHeader.withValues(
+                                        alpha: 0.7,
                                       ),
-                                      child: Text(
-                                        widget.model?.model ?? '选择模型',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelSmall?.copyWith(
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          AppIcons.generating,
+                                          size: 12,
                                           color: colors.textTertiary,
                                         ),
-                                      ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 130,
+                                            ),
+                                            child: Text(
+                                              widget.model?.model ?? '选择模型',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: colors.textTertiary,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
+                                        Icon(
+                                          AppIcons.dropdown,
+                                          size: 11,
+                                          color: colors.textDisabled,
+                                        ),
+                                      ],
                                     ),
-                                    Icon(
-                                      AppIcons.dropdown,
-                                      size: 11,
-                                      color: colors.textDisabled,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                            const Spacer(),
                             ContextRing(
                               usage: widget.usage,
                               onTap: () {
@@ -543,7 +571,7 @@ class _ComposerState extends ConsumerState<Composer> {
                               ),
                             ],
                             const SizedBox(width: 2),
-                            if (widget.running)
+                            if (_showStop)
                               _CircleButton(
                                 tooltip: '停止',
                                 background: colors.dangerContainer,
@@ -553,7 +581,7 @@ class _ComposerState extends ConsumerState<Composer> {
                               )
                             else
                               _CircleButton(
-                                tooltip: '发送',
+                                tooltip: _sendTooltip,
                                 background: _canSend
                                     ? scheme.primary
                                     : scheme.onSurface.withValues(alpha: 0.10),
@@ -618,7 +646,7 @@ class _ComposerState extends ConsumerState<Composer> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
               child: Text(
-                widget.running ? '继续输入，或停止本轮' : '给 DSH 发消息…',
+                _hintText,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.bodyMedium?.copyWith(
@@ -635,7 +663,7 @@ class _ComposerState extends ConsumerState<Composer> {
             showUsageSheet(context, usage: widget.usage, model: widget.model);
           },
         ),
-        if (widget.running)
+        if (_showStop)
           _CircleButton(
             tooltip: '停止',
             background: colors.dangerContainer,

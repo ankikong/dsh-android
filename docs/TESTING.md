@@ -284,3 +284,19 @@ provider key。
 
 未跑：物理机（Redmi Note 5 未解锁）；真实模型（临时 Host 用 mock provider）；Host 没有可用 provider
 时的模式/模型空态（代码按空目录处理，未单独造 Host）。
+
+### 2026-12-10，运行中发送（排队/插话）与窄屏输入条
+
+现象：DSH 工作时输入条主键一律是停止，输入了文字也没有发送入口，插话和「等本轮结束再发」都做不到。
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| Widget | `flutter test test/ui/composer_test.dart` | 6 项：运行中空输入=停止；输入文字后主键=发送，工具提示「排队发送 / 插话发送」；生成中点发送会走 `chatProvider.send`（未连接时提示「发送失败」）；空闲输入=发送；一轮结束后回到排队；360dp 长模型名 + 2 条排队 + 用量环时发送键不出屏 |
+| 旧实现对照 | 用 `HEAD` 的 `composer.dart` 跑同一文件 | 4 项失败（运行中仍是停止键、文案是旧提示），确认测试能捕获该问题 |
+| 窄屏溢出 | 360dp（1080×1920 @3x）临时探针 | 修复前运行中展开输入条 `RenderFlex overflowed by 45px`，发送键右边缘 389 > 360；修模型胶囊为剩余宽度 + 文字省略后无异常，右边缘 344 |
+| 协议 | 临时 `dsh web` 0.2.3-alpha.4 + `tool/mock_openai_server.dart` + `tool/queue_steer_probe.dart` | 慢速流式回复运行中，`queue` / `steer` 均 accepted；inbox 里 `queue` → `next-turn`（steering=false），`steer` → `next-step`（steering=true）；输出 `RESULT queue_in_next_turn=true steer_in_next_step=true` |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 172 项通过 |
+
+未跑：真机 UI 的点按端到端（按键切换/发送调用已由 widget 覆盖，Host 侧接收已由协议探针覆盖；本机
+设备可用，但本次没做 UI 自动化）。Host 拒绝 `steer` 时的错误文案沿用输入条通用「发送失败」提示。

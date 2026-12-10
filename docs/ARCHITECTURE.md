@@ -178,7 +178,9 @@ StreamSubscription<DshEvent> sub;
      → Host 的 user/message 到达后由 transcript 去重/替换
 ```
 
-- 运行中发送：默认 `PromptMode.queue`；长按/开关切 `steer`。
+- 主键语义：输入为空时是停止；一旦有文字/附件就变回发送，`mode` 取输入条「排队 / 插话」胶囊
+  （默认 `PromptMode.queue`，切 `steer`；一轮结束自动回排队）。空闲发送强制 `queue`，因为
+  `steer` 只对运行中的 turn 有定义。
 - 停止：`client.cancel(sessionId)`，以 `turn/end(aborted)` 为准。
 - 草稿：按 `hostId/sessionId` 存 prefs；切换会话恢复。
 
@@ -269,8 +271,9 @@ ModelCatalog.defaultSelection`：新建会话第一次请求前投影为空，�
 
 - **单元**：地址/token 解析、主机/凭据存取、连接错误映射/cookie 回退、会话排序、转录折叠。
 - **Widget**：用户气泡、Markdown、工具展开、审批卡、输入框、交付卡等。
-- **协议/真机**：`tool/probe.dart`、`tool/chat_probe.dart`、`tool/interaction_probe.dart` 对临时
-  `dsh web` / mock provider 跑登录、会话、watch、prompt、审批/提问；真机验证文件与终端。详见 `docs/TESTING.md`。
+- **协议/真机**：`tool/probe.dart`、`tool/chat_probe.dart`、`tool/interaction_probe.dart`、
+  `tool/queue_steer_probe.dart` 对临时 `dsh web` / mock provider 跑登录、会话、watch、prompt、
+  审批/提问、运行中 queue/steer；真机验证文件与终端。详见 `docs/TESTING.md`。
 - **构建**：`flutter analyze`、`flutter test`、`tool/build_apk.sh`（debug + release）。测试数量持续变化，以实际输出为准。
 
 ## 9. 当前实现状态（2026-12-09）
