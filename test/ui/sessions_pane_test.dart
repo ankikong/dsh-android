@@ -7,6 +7,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeSessionsController extends SessionsController {
   FakeSessionsController(this.value);
@@ -37,6 +38,8 @@ SessionSummary session(String id, String title, String cwd) => SessionSummary(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   const host = WebHost(id: 'web-1', name: '主机', url: 'https://dsh.example.com');
   final state = SessionsState(
     all: [
@@ -45,8 +48,15 @@ void main() {
     ],
   );
 
+  late SharedPreferences prefs;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+  });
+
   Widget wrap({String? selectedId, double width = 320}) => ProviderScope(
     overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
       activeHostProvider.overrideWithValue(host),
       sessionsProvider.overrideWith(() => FakeSessionsController(state)),
       selectedSessionProvider.overrideWith(

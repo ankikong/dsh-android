@@ -4,6 +4,8 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection.dart';
+import 'hosts.dart';
+import 'session_selection.dart';
 
 /// 会话目录需要的投影。逐 token 的投影（contextPressure、contextBreakdown、
 /// inbox 等）不合并进目录，避免流式输出时整棵列表反复重建。
@@ -195,6 +197,7 @@ class SessionsController extends AsyncNotifier<SessionsState> {
 
     final summary = await client.listSessions();
     if (!ref.mounted) return SessionsState.empty;
+    _dropMissingSelection(summary);
     var current = SessionsState(all: summary);
 
     final subs = <StreamSubscription<Object?>>[];
@@ -259,6 +262,7 @@ class SessionsController extends AsyncNotifier<SessionsState> {
     try {
       final list = await client.listSessions();
       if (!ref.mounted) return;
+      _dropMissingSelection(list);
       final value = state.value;
       if (value == null) return;
       state = AsyncData(
@@ -376,6 +380,7 @@ class SessionsController extends AsyncNotifier<SessionsState> {
     try {
       final list = await conn.client.listSessions();
       if (!ref.mounted) return;
+      _dropMissingSelection(list);
       state = AsyncData(
         (state.value ?? SessionsState.empty).copyWith(
           all: list,
@@ -539,6 +544,13 @@ class SessionsController extends AsyncNotifier<SessionsState> {
     }
     return committed;
   }
+
+  /// 目录刷新后确认恢复出来的会话还在 Host 上；删掉的会话不能继续占着选择。
+  void _dropMissingSelection(List<SessionSummary> sessions) {
+    ref
+        .read(selectedSessionProvider.notifier)
+        .dropIfMissing(sessions.map((session) => session.sessionId));
+  }
 }
 
 final sessionsProvider =
@@ -547,13 +559,50 @@ final sessionsProvider =
     );
 
 /// 当前打开的会话 id；null = 显示空状态/欢迎。
+///
+/// 选择按主机存进普通偏好：返回桌面或进程被杀后重开，仍回到上次打开的会话；
+/// 换主机时不会沿用别的主机的 id。
 class SelectedSessionController extends Notifier<String?> {
   @override
-  String? build() => null;
+  String? build() {
+    // 只跟主机 id：改名、最近使用时间变化不应该重置选择。
+    final hostId = ref.watch(activeHostProvider.select((host) => host?.id));
+    if (hostId == null) return null;
+    final saved = ref.read(sessionSelectionStoreProvider).read();
+    if (saved == null || saved.hostId != hostId) return null;
+    return saved.sessionId;
+  }
 
-  void select(String id) => state = id;
+  void select(String id) {
+    state = id;
+    _persist(id);
+  }
 
-  void clear() => state = null;
+  void clear() {
+    if (state == null) return;
+    state = null;
+    _persist(null);
+  }
+
+  /// 会话已不在 Host 的目录里（例如在别的客户端删掉了）：清掉悬空的选择。
+  void dropIfMissing(Iterable<String> sessionIds) {
+    final current = state;
+    if (current == null) return;
+    for (final id in sessionIds) {
+      if (id == current) return;
+    }
+    clear();
+  }
+
+  void _persist(String? sessionId) {
+    final hostId = ref.read(activeHostProvider)?.id;
+    if (hostId == null) return;
+    unawaited(
+      ref
+          .read(sessionSelectionStoreProvider)
+          .write(SessionSelection(hostId: hostId, sessionId: sessionId)),
+    );
+  }
 }
 
 final selectedSessionProvider =

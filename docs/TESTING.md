@@ -53,6 +53,7 @@ flutter doctor
 8. 切换主机不串会话、不串凭据。
 9. 亮/暗/跟随系统切换；旋转/平板布局。
 10. 长会话（>200 条）滚动与流式更新无明显卡顿。
+11. 会话里返回桌面、`force-stop` 后重开 → 回到上次会话；换主机不串会话。
 
 ## 5. 记录
 
@@ -364,3 +365,16 @@ provider key。
 | 真机 | Redmi Note 5，当前会话滚到 00:45 插话 | `你在干什么` 现在位于「已完成 · 6 次工具调用」过程行和后续回答之前；修复前它排在上一轮结果/脚注之后 |
 
 未跑：失败重试导致中间内容消失的独立复现（本次两个 `llm/retry` 都是图片预算/超时重试，没有可显示的部分输出；若仍复现需另抓事件流）。
+
+### 2026-12-12，返回/杀进程后恢复上次会话（Redmi Note 5，Android 11）
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 状态层 | `flutter test test/state/session_selection_test.dart` | 6 项：按主机存取、坏值回落、同主机冷启动恢复、别的主机不套用、`select`/`clear` 跨容器生效、`dropIfMissing` 清掉已删会话、切主机不串会话 |
+| 全量 | `flutter analyze`、`flutter test` | No issues；215 项通过（新增 6 项） |
+| 构建/安装 | `tool/build_apk.sh --debug --arm64`；`adb -s b980400 install -r` | APK 构建成功，覆盖安装保留主机与凭据 |
+| 返回后重开 | 会话里 `input keyevent 4` → 桌面 → `am start` | 连接完成后直接进入该会话页，不再落回首页 |
+| 杀进程重开 | `am force-stop cn.ankikong.dsh.debug` → `am start` | 同样直接进入该会话页 |
+| 持久化内容 | `run-as cn.ankikong.dsh.debug cat shared_prefs/FlutterSharedPreferences.xml` | `session.selection.v1` 为 `{"hostId":"web-…","sessionId":"session-…"}`；不含 token/cookie |
+
+未跑：双主机真机切换（本机只配置了一台主机），主机切换由状态层单测覆盖；Host 上删除会话后重开的回落，由 `dropIfMissing` 单测覆盖。

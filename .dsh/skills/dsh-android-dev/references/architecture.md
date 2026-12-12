@@ -44,6 +44,7 @@ grep -rn "package:dsh_android/ui\|\.\./ui/" lib/state
 | `lib/state/hosts.dart` | `HostsController`/`hostsProvider`、`activeHostProvider`、`sharedPreferencesProvider`、`hostStoreProvider` | 主机列表、当前主机、凭据入口 |
 | `lib/state/connection.dart` | `ConnectionController`/`connectionProvider`、`dshConnectProvider`、`webHostConnectorProvider` | 唯一持有 `DshClient`，跟随 mux 状态 |
 | `lib/state/sessions.dart` | `SessionsController`/`sessionsProvider`、`selectedSessionProvider`、`sessionDirectoryFilterProvider`、`activeSessionDirectoryFilterProvider` | 会话目录、选择、目录筛选、归档视图 |
+| `lib/state/session_selection.dart` | `SessionSelectionStore`/`sessionSelectionStoreProvider` | 按主机保存上次打开的会话（普通偏好 `session.selection.v1`），冷启动恢复 |
 | `lib/state/chat.dart` | `ChatController`/`chatProvider(sessionId)` | 单会话 watch/转录、发送、审批/提问、模型、用量、交付卡 |
 | `lib/state/files.dart` | `WorkspaceFilesController`/`workspaceFilesProvider(sessionId)`、`filePreviewProvider(FileTarget)` | 工作区浏览、文本/图片/二进制预览 |
 | `lib/state/terminal.dart` | `TerminalController`/`terminalProvider(sessionId)` | PTY attach、快照/输出帧、resize |
@@ -87,7 +88,7 @@ grep -rn "package:dsh_android/ui\|\.\./ui/" lib/state
 |---|---|---|
 | 主机列表 / 当前主机 | `HostsController` | 全 App；删除主机必须同时清 token/cookie |
 | `DshClient` / cookie / mux | `ConnectionController` | 当前主机；切换先 `close()` 旧 client |
-| 会话目录 / 选择 / 目录筛选 | `SessionsController`、`SelectedSessionController` | 当前连接；筛选默认跟随当前会话 cwd |
+| 会话目录 / 选择 / 目录筛选 | `SessionsController`、`SelectedSessionController` | 当前连接；选择按主机持久化并跟随 active 主机 id 恢复/清空；筛选默认跟随当前会话 cwd |
 | 单会话转录 | `ChatController(sessionId)` | 打开会话期间；autoDispose |
 | 文件 / 预览 | `WorkspaceFilesController`、`filePreviewProvider` | 页面/连接期间 |
 | 终端 | `TerminalController(sessionId)` | 页面期间；离开只 detach，PTY 留在主机 |
@@ -107,7 +108,7 @@ grep -rn "package:dsh_android/ui\|\.\./ui/" lib/state
 
 ### 会话
 
-`SessionsController` 首屏 `client.listSessions()`；同时订阅 `hostEvents` 与 `watchSessionControl()`，只合并 `title`、`agentPreset`、`modelSelection`、`permissions` 等列表相关投影；归档集合与工作区来自 `watchWorkspaces()`。排序：运行中优先，其余按最近更新。目录筛选来自 `SessionSummary.cwd` 的最后一段。
+`SessionsController` 首屏 `client.listSessions()`；同时订阅 `hostEvents` 与 `watchSessionControl()`，只合并 `title`、`agentPreset`、`modelSelection`、`permissions` 等列表相关投影；归档集合与工作区来自 `watchWorkspaces()`。排序：运行中优先，其余按最近更新。目录筛选来自 `SessionSummary.cwd` 的最后一段。每次拿到新目录后调 `SelectedSessionController.dropIfMissing`，清掉 Host 上已不存在的选择。`SelectedSessionController` 的 `build` 从 `SessionSelectionStore` 恢复同一主机的上次会话，`select/clear` 立即写回。
 
 ### 聊天
 

@@ -137,8 +137,14 @@ disconnected ──connect()──> connecting ──ok──> connected
   在首轮结束后实时更新，不需要杀进程重进；逐 token 的 `contextPressure` 等投影故意忽略，
   避免列表随流式输出反复重建。`session/list` 刷新时按投影的 `asOfSeq` 合并，旧快照不能盖掉
   新标题。
-- 主机切换：`HostsController.select/remove/update` 只改 active 主机；`RootGate` 监听 active 主机并清空
-  `selectedSessionProvider`，连接层按 `(id, url)` 重建 `DshClient`，不同主机的 token/cookie 按 host id 隔离；主机列表当前项置顶，其余按 `lastUsedAt` 倒序。
+- 主机切换：`HostsController.select/remove/update` 只改 active 主机；`RootGate` 监听 active 主机并复位侧栏目录筛选。
+  `selectedSessionProvider` 只跟随 active 主机 id（改名、最近使用时间变化不重建），连接层按 `(id, url)` 重建
+  `DshClient`，不同主机的 token/cookie 按 host id 隔离；主机列表当前项置顶，其余按 `lastUsedAt` 倒序。
+- 选择恢复：`SelectedSessionController.select/clear` 把 `{hostId, sessionId}` 写进普通偏好
+  `session.selection.v1`（`lib/state/session_selection.dart`）。冷启动（返回桌面后重进、进程被杀）读回同一主机的
+  会话，别的主机的记录不套用；`SessionSelectionStore` 只保存一条记录，换主机后再选会话会覆盖它，与 dsh-Go 的
+  `last_session_selection` 一致。`SessionsController` 每次拿到新目录后丢掉已不存在的会话 id，恢复出旧会话被删时不
+  留下悬空选择。
 - `client.watchWorkspaces()` 获取归档集合与工作区；`SessionSummary.isSubagent` 的会话折叠到父会话。
 - 排序：最近更新优先；运行中置顶（与 dsh-Go 一致）。目录筛选来自 `SessionSummary.cwd` 的
   最后一段（`sessionDirectories`）。`SessionDirectoryFilter` 默认跟随当前打开会话的 cwd；

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/hosts.dart';
-import '../../state/sessions.dart';
 import '../common/backdrop.dart';
 import '../common/glass_card.dart';
 import '../theme/theme.dart';
@@ -39,7 +38,6 @@ class WelcomePage extends ConsumerWidget {
                               baseUri: submission.baseUri,
                               token: submission.token,
                             );
-                        ref.read(selectedSessionProvider.notifier).clear();
                       },
                     ),
                   ),

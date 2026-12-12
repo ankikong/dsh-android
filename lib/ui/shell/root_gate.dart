@@ -45,7 +45,8 @@ class _RootGateState extends ConsumerState<RootGate>
   Widget build(BuildContext context) {
     ref.listen<WebHost?>(activeHostProvider, (previous, next) {
       if (previous?.id != next?.id) {
-        ref.read(selectedSessionProvider.notifier).clear();
+        // 会话选择由 selectedSessionProvider 按主机 id 自己恢复/清空；
+        // 这里只复位侧栏的目录筛选。
         ref.read(sessionDirectoryFilterProvider.notifier).clear();
       }
     });
