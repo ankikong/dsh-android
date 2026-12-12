@@ -62,6 +62,20 @@ flutter doctor
 
 ## 6. 执行记录
 
+### 2026-12-12，v1.0.2 发布构建
+
+`pubspec.yaml` 升到 `1.0.2+3`（1.0.1+2 的下一版，versionCode 单调递增）。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | No issues found |
+| 单元 + widget | `flutter test` | 224 passed |
+| Release（universal） | `tool/build_apk.sh --release --both` | `app-release.apk` 82 MB；`aapt2`：`versionCode='3'`、`versionName='1.0.2'`；ABI arm64-v8a / armeabi-v7a / x86_64；SHA-256 `660bc004…b911c7` |
+| Release（arm64） | 同上 | `app-release-arm64.apk` 29 MB；`versionCode='3'`；只含 `lib/arm64-v8a`；SHA-256 `4842c904…6c00ce` |
+| 签名 | `apksigner verify --print-certs` | 证书 `CN=DSH Android, OU=Release, O=ankikong`，SHA-256 `5a1b783e…5aa3fe`，与 1.0.1 同证书 |
+| 覆盖升级 | redroid14 x86_64：`adb install -r app-release.apk` | 1.0.1（versionCode 2）原地升到 1.0.2（versionCode 3），启动后 `topResumedActivity` 为本 app |
+| b980400 | 未覆盖安装 | 保留机上 1.0.1+2 与已配置的主机/token；需要时单独 `install -r` |
+
 ### 2026-12-12，过程行统一（Redmi Note 5 b980400，release arm64）
 
 | 项 | 命令/操作 | 结果 |
