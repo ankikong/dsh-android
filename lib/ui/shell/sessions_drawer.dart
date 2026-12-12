@@ -25,31 +25,13 @@ class SessionsDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = math.min(320.0, MediaQuery.sizeOf(context).width - 56);
-    final surfaces = DshSurfaces.of(context);
     return Drawer(
       width: width,
       backgroundColor: Colors.transparent,
-      child: surfaces.blurEnabled
-          ? ClipRRect(
-              borderRadius: const BorderRadius.horizontal(
-                right: Radius.circular(AppShape.xl),
-              ),
-              child: BackdropFilter(
-                filterConfig: ImageFilterConfig.blur(
-                  sigmaX: 24,
-                  sigmaY: 24,
-                  bounded: true,
-                ),
-                child: SessionsPane(
-                  onSessionSelected: onSessionSelected,
-                  onNewSession: onNewSession,
-                ),
-              ),
-            )
-          : SessionsPane(
-              onSessionSelected: onSessionSelected,
-              onNewSession: onNewSession,
-            ),
+      child: SessionsPane(
+        onSessionSelected: onSessionSelected,
+        onNewSession: onNewSession,
+      ),
     );
   }
 }
@@ -247,11 +229,15 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
               if ((s.title ?? '').toLowerCase().contains(query)) s,
           ];
 
+    // 抽屉面板不创建模糊层；窄屏实色，大屏常驻侧栏留一点半透明融入页面。
+    final paneColor = widget.embedded
+        ? surfaces.sheet.fallbackFill.withValues(alpha: 0.72)
+        : surfaces.sheet.fallbackFill;
+
     return Container(
+      key: const ValueKey('sessions-pane-background'),
       decoration: BoxDecoration(
-        color: surfaces.sheet.fallbackFill.withValues(
-          alpha: widget.embedded ? 0.72 : 0.94,
-        ),
+        color: paneColor,
         border: widget.embedded
             ? Border(right: BorderSide(color: surfaces.sheet.hairline))
             : null,

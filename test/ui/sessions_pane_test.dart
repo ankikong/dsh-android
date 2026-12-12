@@ -54,7 +54,12 @@ void main() {
     prefs = await SharedPreferences.getInstance();
   });
 
-  Widget wrap({String? selectedId, double width = 320}) => ProviderScope(
+  Widget wrap({
+    String? selectedId,
+    double width = 320,
+    ThemeData? theme,
+    bool embedded = false,
+  }) => ProviderScope(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       activeHostProvider.overrideWithValue(host),
@@ -64,16 +69,44 @@ void main() {
       ),
     ],
     child: MaterialApp(
-      theme: buildLightTheme(),
+      theme: theme ?? buildLightTheme(),
       home: Scaffold(
         body: SizedBox(
           width: width,
           height: 800,
-          child: SessionsPane(onSessionSelected: (_) {}, onNewSession: () {}),
+          child: SessionsPane(
+            onSessionSelected: (_) {},
+            onNewSession: () {},
+            embedded: embedded,
+          ),
         ),
       ),
     ),
   );
+
+  testWidgets('抽屉面板不创建模糊层，填充始终不透明', (tester) async {
+    await tester.pumpWidget(wrap(theme: buildLightTheme(glassBlur: true)));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BackdropFilter), findsNothing);
+    final container = tester.widget<Container>(
+      find.byKey(const ValueKey('sessions-pane-background')),
+    );
+    final color = (container.decoration! as BoxDecoration).color!;
+    expect(color.a, closeTo(1.0, 0.01));
+  });
+
+  testWidgets('大屏常驻侧栏保持 0.72 填充', (tester) async {
+    await tester.pumpWidget(wrap(embedded: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BackdropFilter), findsNothing);
+    final container = tester.widget<Container>(
+      find.byKey(const ValueKey('sessions-pane-background')),
+    );
+    final color = (container.decoration! as BoxDecoration).color!;
+    expect(color.a, closeTo(0.72, 0.01));
+  });
 
   testWidgets('目录筛选行打开后可按目录缩小列表', (tester) async {
     await tester.pumpWidget(wrap());
