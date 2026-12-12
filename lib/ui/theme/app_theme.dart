@@ -19,14 +19,14 @@ import 'typography.dart';
 /// 浅色主题。
 ///
 /// [accent] 是整套配色(强调色 + 中性色的色调),见 `accent.dart`。
-/// [glassBlur] 关掉后所有玻璃改用近乎不透明的填充(设置里的"减少透明效果",
-/// 或性能探测判定为低端机时)。
+/// [glassBlur] 关掉后所有玻璃改用近乎不透明的填充(设置里的"玻璃模糊")。
+/// 默认关闭:实时模糊在低端机上会把 raster 吃满,需要时再让用户打开。
 ///
 /// [instantPages] 让二级页的推入 / 退出不花时间(动画开关关掉时)。
 ///
 ThemeData buildLightTheme({
   AppAccent accent = AppAccent.mist,
-  bool glassBlur = true,
+  bool glassBlur = false,
   bool instantPages = false,
 }) => _build(
   DshPalette.lightScheme(accent),
@@ -39,7 +39,7 @@ ThemeData buildLightTheme({
 /// 深色主题。
 ThemeData buildDarkTheme({
   AppAccent accent = AppAccent.mist,
-  bool glassBlur = true,
+  bool glassBlur = false,
   bool instantPages = false,
 }) => _build(
   DshPalette.darkScheme(accent),

@@ -208,7 +208,7 @@ class SettingsPage extends ConsumerWidget {
                                 SwitchListTile(
                                   contentPadding: EdgeInsets.zero,
                                   title: const Text('玻璃模糊'),
-                                  subtitle: const Text('关闭后使用不透明填充，省电、低端机更稳'),
+                                  subtitle: const Text('开启后使用实时模糊；关闭更省电，低端机更稳'),
                                   value: settings.glassBlur,
                                   onChanged: (value) => ref
                                       .read(settingsProvider.notifier)

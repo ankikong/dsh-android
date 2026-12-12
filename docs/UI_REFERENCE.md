@@ -79,7 +79,7 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 
 ### 1.5 玻璃与模糊
 
-四个层级，只有前两个真模糊（`app/lib/ui/theme/surfaces.dart:8-20`）：
+四个层级；默认关闭玻璃模糊，开启后只有前两个真模糊（`app/lib/ui/theme/surfaces.dart:8-20`）：
 
 | 层级 | 用在哪 | 浅色填充 | 深色填充 | 模糊 σ / 饱和 |
 |---|---|---|---|---|
@@ -91,6 +91,8 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 发丝线：浅色冷墨 α0.06–0.08，深色白 α0.07–0.09；顶边高光从 `rim` 向下 45% 渐隐；阴影只画在形状外部（`surfaces.dart:43-57`）。关闭模糊时用 `fallbackFill`（近似不透明），不创建 `BackdropFilter`（`surfaces.dart:38-41,144-146`）。
 
 会话抽屉/常驻侧栏**不创建模糊层**：直接用 `sheet.fallbackFill` 实色；窄屏抽屉 1.0，大屏常驻侧栏 0.72 融入页面。这样只有内置 hook 的 chrome/sheet 会真模糊，抽屉不会再多一套 `BackdropFilter`。
+
+默认 `glassBlur=false`，用户可在设置里重新开启；显式开过的人保持开启。低端机/省电场景建议保持默认。
 
 页面背景本体：`DshSurfaces.backdropTop/Bottom` 竖向渐变 + 两团光晕（`glowPrimary` 主色 α0.42/0.28，`glowSecondary` 邻近色 α0.38/0.24，`surfaces.dart:163-170,216-224`）。实现建议直接线性渐变即可，光晕作为可选。
 
@@ -426,7 +428,7 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 - 状态色从不单独表意，旁边总有文字（`app/lib/ui/common/status_dot.dart:28-31`）。
 - 过程行、卡片、抽屉行都有 `Semantics(button/expanded/selected/checked/label)`，读屏文案替代子节点（`stream_row.dart` 各用处、`chat_card.dart:144-153`、`session_tile.dart:89-96`）。
 - 系统「移除动画」时：时长为 0、呼吸点停住、光标静止（`motion.dart:183-186`，`status_dot.dart:75-83`，`streaming_cursor.dart:39-48`）。
-- 关闭透明效果/低端机时，玻璃走不透明 fallback，不创建模糊层（`surfaces.dart:38-41,144-146`）。
+- 默认关闭玻璃模糊；玻璃走不透明 fallback，不创建模糊层（`surfaces.dart:38-41,144-146`）。
 
 ---
 
@@ -435,7 +437,7 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 ### 7.1 必须一致（15 条）
 
 1. **配色关系**：浅色 `#EBF1FE→#F6F7FC`、深色 `#1D222C→#1B1C23`；文字/线/面色按 §1.1；强调色只占 ≤5%（`palette.dart:16-33,37-40`）。
-2. **玻璃层级**：只有顶栏/输入条（chrome）与底部弹层（sheet）真模糊；抽屉/常驻侧栏走 sheet 实色 fallback；卡与胶囊不模糊；模糊关闭时全用不透明 fallback（`surfaces.dart:8-20,36-41`）。
+2. **玻璃层级**：默认关闭模糊；开启后只有顶栏/输入条（chrome）与底部弹层（sheet）真模糊；抽屉/常驻侧栏走 sheet 实色 fallback；卡与胶囊不模糊；关闭时全用不透明 fallback（`surfaces.dart:8-20,36-41`）。
 3. **顶栏**：无 AppBar；56 高；44 圆玻璃键、8 间隔、12 外边距；标题 15/1.3 + 状态 11/1.25 + 6 状态点（`chat_header.dart:97,142-152,230-281,361-363`）。
 4. **阅读列**：正文 720 最大宽、左右 16；浮层最大 696、离阅读列 12（`shapes.dart:82-90`，`chat_list.dart:1279-1282`，`chat_screen.dart:2244-2245`）。
 5. **间距**：换轮 24、同轮 8、过程行之间 0、卡片前 12、脚注前 4（`chat_list.dart:1320-1331`）。

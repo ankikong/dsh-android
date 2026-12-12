@@ -10,7 +10,7 @@ class AppSettings {
   const AppSettings({
     this.themeMode = AppThemeMode.system,
     this.accentId = 'mist',
-    this.glassBlur = true,
+    this.glassBlur = false,
     this.instantPages = false,
   });
 
@@ -48,7 +48,7 @@ class SettingsController extends Notifier<AppSettings> {
     return AppSettings(
       themeMode: theme,
       accentId: prefs.getString(_accentKey) ?? 'mist',
-      glassBlur: prefs.getBool(_glassKey) ?? true,
+      glassBlur: prefs.getBool(_glassKey) ?? false,
       instantPages: prefs.getBool(_instantKey) ?? false,
     );
   }
