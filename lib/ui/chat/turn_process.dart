@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
 import 'chat_entries.dart';
+import 'process_row.dart';
 
 /// Collapsed process for one normally completed turn (dsh-Go's TurnProcessRow).
 class TurnProcessMessageRow extends StatefulWidget {
@@ -38,7 +39,6 @@ class _TurnProcessMessageRowState extends State<TurnProcessMessageRow> {
   @override
   Widget build(BuildContext context) {
     final colors = DshColors.of(context);
-    final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Column(
@@ -50,31 +50,13 @@ class _TurnProcessMessageRowState extends State<TurnProcessMessageRow> {
               borderRadius: BorderRadius.circular(AppShape.sm),
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-                child: Row(
-                  children: [
-                    Icon(
-                      AppIcons.completed,
-                      size: 16,
-                      color: colors.textTertiary,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        _label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelMedium?.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      _expanded ? AppIcons.collapse : AppIcons.expand,
-                      size: 13,
-                      color: colors.textDisabled,
-                    ),
-                  ],
+                padding: AppProcessRow.padding,
+                child: ProcessRowHeader(
+                  icon: AppIcons.completed,
+                  iconColor: colors.textTertiary,
+                  label: _label,
+                  labelColor: colors.textTertiary,
+                  expanded: _expanded,
                 ),
               ),
             ),
@@ -84,15 +66,26 @@ class _TurnProcessMessageRowState extends State<TurnProcessMessageRow> {
             alignment: Alignment.topCenter,
             child: _expanded
                 ? Padding(
-                    padding: const EdgeInsets.only(left: 12, top: 3),
+                    padding: const EdgeInsets.only(
+                      left: AppProcessRow.lineInset,
+                      top: 3,
+                    ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         border: Border(
-                          left: BorderSide(color: colors.codeWellBorder),
+                          left: BorderSide(
+                            color: colors.codeWellBorder,
+                            width: AppProcessRow.hairline,
+                          ),
                         ),
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 10),
+                        padding: const EdgeInsets.only(
+                          left:
+                              AppProcessRow.textInset -
+                              AppProcessRow.lineInset -
+                              AppProcessRow.hairline,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [

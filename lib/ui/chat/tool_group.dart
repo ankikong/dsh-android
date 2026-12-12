@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
 import 'message_rows.dart';
+import 'process_row.dart';
 
 /// Collapsed summary for a run of tool calls, with active/awaiting calls kept
 /// visible underneath (dsh-Go's ToolGroup).
@@ -95,40 +96,19 @@ class _ToolGroupMessageRowState extends State<ToolGroupMessageRow> {
               borderRadius: BorderRadius.circular(AppShape.sm),
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-                child: Row(
-                  children: [
-                    Icon(AppIcons.tool, size: 18, color: colors.textTertiary),
-                    const SizedBox(width: 8),
-                    Text(
-                      '工具调用 · ${tools.length}',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _summary(tools),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      statusText,
-                      style: textTheme.labelSmall?.copyWith(color: statusColor),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      _expanded ? AppIcons.collapse : AppIcons.expand,
-                      size: 12,
-                      color: colors.textDisabled,
-                    ),
-                  ],
+                padding: AppProcessRow.padding,
+                child: ProcessRowHeader(
+                  icon: AppIcons.tool,
+                  iconColor: colors.textTertiary,
+                  label: '工具调用 · ${tools.length}',
+                  labelColor: Theme.of(context).colorScheme.onSurface,
+                  preview: _summary(tools),
+                  previewStyle: textTheme.labelSmall?.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                  status: statusText,
+                  statusColor: statusColor,
+                  expanded: _expanded,
                 ),
               ),
             ),

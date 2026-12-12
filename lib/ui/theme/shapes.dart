@@ -95,3 +95,52 @@ abstract final class AppSpace {
   /// 那些控件的最大宽度:阅读列减两边 [floatInset]。
   static const floatingWidth = readingWidth - 2 * floatInset;
 }
+
+/// 聊天「过程行」(思考、工具、工具组、整轮折叠)共用的行解剖。
+///
+/// 这几类行在列表里相邻出现，图形列、文字列和展开内容必须落在同一条竖线上，
+/// 否则像思考灯泡比终端图标小一档时，标签会一格一格地错开。
+///
+/// ```text
+/// |▣       标签 · 细节                 ⌄|   ← 点按高亮向两侧各溢出 [bleed]
+/// |┆       展开内容                     |   ← 细线在图形列中线 [lineInset]
+/// ```
+abstract final class AppProcessRow {
+  /// 图形列左缘 = 点按高亮溢出的宽度。
+  static const bleed = 4.0;
+
+  /// 图形列宽。图标在列内居中，展开内容的细线走列中线。
+  static const iconColumn = 24.0;
+
+  /// 图形尺寸。思考、工具、工具组、整轮折叠都用同一个 `size:`。
+  static const icon = 18.0;
+
+  /// 图形列与标签之间。
+  static const gap = 8.0;
+
+  /// 标签左缘(相对行左缘)：行内边距 + 图形列 + 间距。展开内容与它对齐。
+  static const textInset = bleed + iconColumn + gap;
+
+  /// 展开内容左侧细线(相对行左缘)：图形列中线。
+  static const lineInset = bleed + iconColumn / 2;
+
+  /// 展开内容的左侧细线宽度；细线右缘到文字列的距离由 [textInset] 推出来。
+  static const lineWidth = 2.0;
+
+  /// 整轮折叠展开时挂子行的发丝线。
+  static const hairline = 1.0;
+
+  /// 行内边距。18 高图形 + 上下各 7，整行 32。
+  static const padding = EdgeInsets.symmetric(horizontal: bleed, vertical: 7);
+
+  /// 标签与细节之间的圆点及其两侧间距。
+  static const dot = 3.0;
+  static const dotGap = 6.0;
+
+  /// 行尾展开箭头。
+  static const chevron = 12.0;
+
+  /// 细节 / 状态 / 箭头之间的间距。
+  static const trailingGap = 6.0;
+  static const chevronGap = 2.0;
+}

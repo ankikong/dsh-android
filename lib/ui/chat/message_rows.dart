@@ -8,6 +8,7 @@ import '../../state/chat.dart';
 import '../common/format.dart';
 import '../theme/theme.dart';
 import 'markdown_view.dart';
+import 'process_row.dart';
 import 'tool_images.dart';
 
 class UserMessageRow extends StatelessWidget {
@@ -286,50 +287,20 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(AppShape.sm),
             onTap: () => setState(() => _expanded = !_expanded),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(AppIcons.tip, size: 14, color: colors.textTertiary),
-                  const SizedBox(width: 6),
-                  Text(
-                    widget.active ? '思考中' : '思考',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: colors.textTertiary,
-                    ),
-                  ),
-                  if (preview.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      width: 3,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: colors.textDisabled,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: colors.textDisabled,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 4),
-                  Icon(
-                    open ? AppIcons.collapse : AppIcons.expand,
-                    size: 12,
-                    color: colors.textDisabled,
-                  ),
-                ],
+              padding: AppProcessRow.padding,
+              child: ProcessRowHeader(
+                icon: AppIcons.tip,
+                iconColor: colors.textTertiary,
+                label: widget.active ? '思考中' : '思考',
+                labelColor: colors.textTertiary,
+                preview: preview,
+                previewStyle: textTheme.labelSmall?.copyWith(
+                  color: colors.textDisabled,
+                ),
+                expanded: open,
               ),
             ),
           ),
@@ -338,13 +309,22 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
             alignment: Alignment.topCenter,
             child: open
                 ? Container(
-                    margin: const EdgeInsets.only(top: 4, bottom: 6),
-                    padding: const EdgeInsets.only(left: 10),
+                    margin: EdgeInsets.only(
+                      left: AppProcessRow.lineInset,
+                      top: 4,
+                      bottom: 6,
+                    ),
+                    padding: EdgeInsets.only(
+                      left:
+                          AppProcessRow.textInset -
+                          AppProcessRow.lineInset -
+                          AppProcessRow.lineWidth,
+                    ),
                     decoration: BoxDecoration(
                       border: Border(
                         left: BorderSide(
                           color: colors.codeWellBorder,
-                          width: 2,
+                          width: AppProcessRow.lineWidth,
                         ),
                       ),
                     ),
@@ -540,33 +520,22 @@ class _ToolMessageRowState extends State<ToolMessageRow> {
               borderRadius: BorderRadius.circular(AppShape.sm),
               onTap: hasDetail ? () => setState(() => _open = !_open) : null,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 18, color: colors.textTertiary),
-                    const SizedBox(width: 8),
-                    Text(
-                      label,
-                      style: textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (summary.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: colors.textTertiary,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ),
-                    ] else
-                      const Spacer(),
+                padding: AppProcessRow.padding,
+                child: ProcessRowHeader(
+                  icon: icon,
+                  iconColor: colors.textTertiary,
+                  label: label,
+                  labelColor: Theme.of(context).colorScheme.onSurface,
+                  preview: summary,
+                  previewStyle: textTheme.labelSmall?.copyWith(
+                    color: colors.textTertiary,
+                    fontFamily: 'monospace',
+                  ),
+                  status: showStatus ? status : null,
+                  statusColor: statusColor,
+                  expanded: _open,
+                  showChevron: hasDetail,
+                  trailing: [
                     if (childId != null && widget.onOpenSubagent != null) ...[
                       const SizedBox(width: 2),
                       Tooltip(
@@ -588,23 +557,6 @@ class _ToolMessageRowState extends State<ToolMessageRow> {
                         ),
                       ),
                     ],
-                    if (showStatus) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        status,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: statusColor,
-                        ),
-                      ),
-                    ],
-                    if (hasDetail) ...[
-                      const SizedBox(width: 2),
-                      Icon(
-                        _open ? AppIcons.collapse : AppIcons.expand,
-                        size: 12,
-                        color: colors.textDisabled,
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -612,7 +564,10 @@ class _ToolMessageRowState extends State<ToolMessageRow> {
           ),
           if (item.status == ToolStatus.awaitingApproval)
             Padding(
-              padding: const EdgeInsets.only(top: 1, left: 30),
+              padding: const EdgeInsets.only(
+                top: 1,
+                left: AppProcessRow.textInset,
+              ),
               child: Text(
                 '等待你的批准',
                 style: textTheme.labelSmall?.copyWith(color: colors.warning),
@@ -623,7 +578,11 @@ class _ToolMessageRowState extends State<ToolMessageRow> {
             alignment: Alignment.topCenter,
             child: _open
                 ? Padding(
-                    padding: const EdgeInsets.only(top: 4, left: 30, bottom: 6),
+                    padding: const EdgeInsets.only(
+                      top: 4,
+                      left: AppProcessRow.textInset,
+                      bottom: 6,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

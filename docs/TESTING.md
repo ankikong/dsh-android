@@ -62,6 +62,16 @@ flutter doctor
 
 ## 6. 执行记录
 
+### 2026-12-12，过程行统一（Redmi Note 5 b980400，release arm64）
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | No issues found |
+| 单元 + widget | `flutter test` | 224 passed |
+| 过程行对齐（widget） | `flutter test test/ui/process_row_test.dart` | 思考、运行、工具组、整轮折叠的标签都在 36；四行箭头右缘相同；思考预览单行省略 |
+| Release APK | `tool/build_apk.sh --release --arm64` | 29.7 MB，`install -r` 覆盖安装（数据/token 保留） |
+| 真机（展开已完成轮） | 打开上次会话 → 点「已完成 · 3 次工具调用」→ 截屏量像素 | 子行「思考」「运行」标签同在 230px（83.6dp，含整轮展开缩进）；四行箭头右缘都在 1030px；工具行有细节时也走同名圆点分隔 |
+
 ### 2026-12-08，Redmi Note 5（Android 11，arm64，LineageOS）+ dsh 0.2.3-alpha.4
 
 工具链：Flutter 3.47.7 / Dart 3.13.5 / JDK 21 / AGP 9.1.0 / Gradle 9.3.1。
