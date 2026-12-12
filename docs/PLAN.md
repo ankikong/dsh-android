@@ -88,7 +88,12 @@
 - [x] 外观：亮/暗/跟随系统、配色预设、玻璃开关、减少动效。
 - [x] 主机管理页、关于页（许可页 WIP）。
 - [ ] 空态/加载/错误/离线全链路；大屏自适应；返回键行为。
-- [ ] 性能：聊天行缓存、流式更新不重建整页；内存/长会话回归。
+- [x] 玻璃模糊默认关闭；chat chrome/sheet 走 fallbackFill，抽屉统一实色（P0）。
+- [x] 流式性能：reasoning 只渲染尾部、固定 composer、已完成行缓存、流式光标独立 RepaintBoundary（P1，已真机 profile 验证；待提交）。
+- [ ] **P2-A 长 Markdown 正文分段绘制**（当前最大热点）：正文流式段 raster p50 20.2ms、`LayerTree::Paint` 10.9ms；目标 paint ≤2ms、raster ≤10ms；方向：已完成段 RepaintBoundary / `SliverGptMarkdown` 视口懒绘制。
+- [ ] **P2-B shader 冷启动**：单帧约 205ms，伴随 `SkSL` / `driver_compile_shader`；目标 <50ms；方向：预热/减少 unique shader。
+- [ ] **P1c Semantics 降频**：thinking 窗口 395 次/4.36s；目标不随 token 线性增长。
+- [ ] 完整生命周期 profile + release A/B 回归；UI `BUILD` 0.12ms / `LAYOUT` 0.17ms，已不是瓶颈，暂不做完整 `ChatPage` 拆订阅。
 
 ### P5 构建与交付（进行中）
 

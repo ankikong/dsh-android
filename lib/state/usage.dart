@@ -141,4 +141,39 @@ class SessionUsage {
   }
 
   bool get hasTokens => input > 0 || output > 0;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SessionUsage &&
+          other.uncachedInput == uncachedInput &&
+          other.output == output &&
+          other.cacheRead == cacheRead &&
+          other.cacheWrite == cacheWrite &&
+          other.pressureTokens == pressureTokens &&
+          other.projectedTokens == projectedTokens &&
+          other.contextWindow == contextWindow &&
+          other.systemTokens == systemTokens &&
+          other.toolsTokens == toolsTokens &&
+          other.messageTokens == messageTokens &&
+          other.turns == turns &&
+          other.llmMs == llmMs &&
+          other.toolMs == toolMs;
+
+  @override
+  int get hashCode => Object.hash(
+    uncachedInput,
+    output,
+    cacheRead,
+    cacheWrite,
+    pressureTokens,
+    projectedTokens,
+    contextWindow,
+    systemTokens,
+    toolsTokens,
+    messageTokens,
+    turns,
+    llmMs,
+    toolMs,
+  );
 }

@@ -62,6 +62,7 @@ void main() {
     await tester.pumpWidget(wrap(const AssistantMessageRow(item: streaming)));
     expect(find.text('思考中'), findsOneWidget);
     expect(find.textContaining('先看看目录结构'), findsOneWidget);
+    expect(find.byKey(const ValueKey('streaming-cursor')), findsNothing);
 
     const done = AssistantChatItem(
       id: 'a1',
@@ -78,6 +79,42 @@ void main() {
     await tester.tap(find.text('思考'));
     await tester.pumpAndSettle();
     expect(find.textContaining('再看文件内容'), findsOneWidget);
+  });
+
+  testWidgets('思考时不显示流式光标，正文开始后才显示', (tester) async {
+    const answering = AssistantChatItem(
+      id: 'answer-1',
+      text: '答案是 42。',
+      reasoning: '',
+      streaming: true,
+    );
+    await tester.pumpWidget(wrap(const AssistantMessageRow(item: answering)));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('streaming-cursor')), findsOneWidget);
+  });
+
+  testWidgets('流式思考只渲染尾部，避免全文重排', (tester) async {
+    final reasoning = List.generate(300, (i) => '第 $i 行').join('\n');
+    await tester.pumpWidget(
+      wrap(
+        AssistantMessageRow(
+          item: AssistantChatItem(
+            id: 'long-think',
+            text: '',
+            reasoning: reasoning,
+            streaming: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('第 299 行'), findsOneWidget);
+    expect(find.textContaining('第 0 行'), findsNothing);
+    final tail = tester
+        .widgetList<Text>(find.byType(Text))
+        .firstWhere((text) => text.data?.contains('第 299 行') ?? false);
+    expect(tail.data!.length, lessThanOrEqualTo(600));
   });
 
   testWidgets('工具行展开显示参数', (tester) async {

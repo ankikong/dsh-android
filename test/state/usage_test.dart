@@ -4,6 +4,24 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('SessionUsage 按值相等，供 select 去重', () {
+    const a = SessionUsage(
+      uncachedInput: 1,
+      output: 2,
+      pressureTokens: 3,
+      contextWindow: 100,
+    );
+    const b = SessionUsage(
+      uncachedInput: 1,
+      output: 2,
+      pressureTokens: 3,
+      contextWindow: 100,
+    );
+    expect(a, b);
+    expect(a.hashCode, b.hashCode);
+    expect(a, isNot(const SessionUsage(uncachedInput: 1, output: 2)));
+  });
+
   test('从 projections 读取上下文与 token 总量', () {
     final usage = SessionUsage.fromValues({
       'tokenUsage': {

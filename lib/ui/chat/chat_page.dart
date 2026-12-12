@@ -37,11 +37,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _userScrolling = false;
   bool _showJump = false;
   bool _loadingOlder = false;
+  final _entryCache = <String, _CachedEntry>{};
+  Widget? _composer;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(ChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionId != widget.sessionId) {
+      _entryCache.clear();
+      _composer = null;
+    }
   }
 
   @override
@@ -126,6 +137,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       snapshot.turns,
       presented: snapshot.presentedByTurn,
     );
+    final entryKeys = {for (final entry in entries) entry.key};
+    _entryCache.removeWhere((key, _) => !entryKeys.contains(key));
     final waitingForModel = snapshot.waitingForFirstToken;
     final sessionMeta = ref.watch(
       sessionsProvider.select((state) {
@@ -134,22 +147,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           cwd: session?.cwd,
           blank: session?.blank,
           preset: session?.projections.agentPreset,
-          projections: session?.projections,
         );
       }),
     );
     final cwd = sessionMeta.cwd;
     final presets = ref.watch(agentPresetProvider).value;
+    final composer = _composer ??= _ComposerHost(sessionId: widget.sessionId);
     final agentPreset = effectiveAgentPresetId(
       sessionPreset: sessionMeta.preset ?? snapshot.agentPreset,
       presets: presets,
     );
     final agentPresetLocked = sessionMeta.blank == false;
-    final model = effectiveModelSelection(
-      live: snapshot.model,
-      projections: sessionMeta.projections,
-      hostDefault: ref.watch(modelCatalogProvider).value?.defaultSelection,
-    );
     final itemCount =
         (hasLoadOlder ? 1 : 0) +
         entries.length +
@@ -283,21 +291,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             onClose: () =>
                 ref.read(chatProvider(widget.sessionId).notifier).clearError(),
           ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Composer(
-              sessionId: widget.sessionId,
-              running: snapshot.running,
-              inboxCount: snapshot.inbox.length,
-              model: model,
-              usage: snapshot.usage,
-              permissionPreset: snapshot.permissionPreset,
-              agentPreset: agentPreset,
-              agentPresetLocked: agentPresetLocked,
-            ),
-          ),
-        ),
+        composer,
       ],
     );
   }
@@ -315,7 +309,63 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Widget _entryWidget(ChatEntry entry, String? cwd) => switch (entry) {
+  Widget _entryWidget(ChatEntry entry, String? cwd) {
+    final cached = _entryCache[entry.key];
+    if (cached != null &&
+        cached.cwd == cwd &&
+        _sameEntry(cached.entry, entry)) {
+      return cached.widget;
+    }
+    final widget = _buildEntryWidget(entry, cwd);
+    _entryCache[entry.key] = _CachedEntry(entry, widget, cwd);
+    return widget;
+  }
+
+  static bool _sameEntry(ChatEntry a, ChatEntry b) {
+    if (identical(a, b)) return true;
+    if (a.key != b.key) return false;
+    return switch (a) {
+      ChatItemEntry(:final item) =>
+        b is ChatItemEntry && identical(item, b.item),
+      ToolGroupEntry(:final tools) =>
+        b is ToolGroupEntry && _sameTools(tools, b.tools),
+      TurnProcessEntry(:final process) =>
+        b is TurnProcessEntry &&
+            process.length == b.process.length &&
+            _sameEntries(process, b.process),
+      TurnDeliverablesEntry(:final files) =>
+        b is TurnDeliverablesEntry &&
+            files.length == b.files.length &&
+            _sameFiles(files, b.files),
+      TurnFooterEntry(:final trace, :final answerText) =>
+        b is TurnFooterEntry &&
+            identical(trace, b.trace) &&
+            answerText == b.answerText,
+    };
+  }
+
+  static bool _sameTools(List<ToolChatItem> a, List<ToolChatItem> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameEntries(List<ChatEntry> a, List<ChatEntry> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameEntry(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameFiles(List<PresentedFile> a, List<PresentedFile> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  Widget _buildEntryWidget(ChatEntry entry, String? cwd) => switch (entry) {
     ChatItemEntry(:final item) => switch (item) {
       UserChatItem() => UserMessageRow(key: ValueKey(item.key), item: item),
       AssistantChatItem() => AssistantMessageRow(
@@ -512,6 +562,81 @@ class _ChatEmpty extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _CachedEntry {
+  const _CachedEntry(this.entry, this.widget, this.cwd);
+
+  final ChatEntry entry;
+  final Widget widget;
+  final String? cwd;
+}
+
+/// 固定 chrome：只订阅输入条需要的字段，父级因流式 token 重建时不会跟着重建。
+class _ComposerHost extends ConsumerWidget {
+  const _ComposerHost({required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(
+      chatProvider(sessionId).select(
+        (s) => (
+          running: s.running,
+          inbox: s.inbox.length,
+          modelProvider: s.model?.provider,
+          modelName: s.model?.model,
+          modelEffort: s.model?.reasoningEffort,
+          usage: s.usage,
+          permissionPreset: s.permissionPreset,
+          agentPreset: s.agentPreset,
+        ),
+      ),
+    );
+    final sessionMeta = ref.watch(
+      sessionsProvider.select((state) {
+        final session = state.value?.byId(sessionId);
+        return (
+          blank: session?.blank,
+          preset: session?.projections.agentPreset,
+          projections: session?.projections,
+        );
+      }),
+    );
+    final presets = ref.watch(agentPresetProvider).value;
+    final liveModel = state.modelProvider == null || state.modelName == null
+        ? null
+        : ModelSelection(
+            provider: state.modelProvider!,
+            model: state.modelName!,
+            reasoningEffort: state.modelEffort,
+          );
+    final model = effectiveModelSelection(
+      live: liveModel,
+      projections: sessionMeta.projections,
+      hostDefault: ref.watch(modelCatalogProvider).value?.defaultSelection,
+    );
+    final agentPreset = effectiveAgentPresetId(
+      sessionPreset: sessionMeta.preset ?? state.agentPreset,
+      presets: presets,
+    );
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Composer(
+          sessionId: sessionId,
+          running: state.running,
+          inboxCount: state.inbox,
+          model: model,
+          usage: state.usage,
+          permissionPreset: state.permissionPreset,
+          agentPreset: agentPreset,
+          agentPresetLocked: sessionMeta.blank == false,
+        ),
+      ),
     );
   }
 }

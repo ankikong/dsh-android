@@ -193,14 +193,10 @@ class AssistantMessageRow extends StatelessWidget {
               active: item.streaming && item.text.trim().isEmpty,
             ),
           if (item.text.trim().isNotEmpty)
-            MarkdownView(text: item.text, streaming: item.streaming)
-          else if (item.streaming)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: _StreamingCursor(),
-            ),
+            MarkdownView(text: item.text, streaming: item.streaming),
           if (item.streaming && item.text.trim().isNotEmpty)
             const Padding(
+              key: ValueKey('streaming-cursor'),
               padding: EdgeInsets.only(top: 2),
               child: _StreamingCursor(),
             ),
@@ -246,7 +242,15 @@ class _ReasoningBlock extends StatefulWidget {
 
 class _ReasoningBlockState extends State<_ReasoningBlock> {
   bool _expanded = false;
-  final _scroll = ScrollController();
+
+  /// active 时只渲染 reasoning 的尾部：96px 窗口看不到全文，
+  /// 每次 token 都重排整段文本会把 layout 拖到 10ms 级。
+  static const _liveTailChars = 600;
+
+  static String _liveTail(String text) {
+    if (text.length <= _liveTailChars) return text;
+    return text.substring(text.length - _liveTailChars);
+  }
 
   bool get _open => widget.active || _expanded;
 
@@ -257,20 +261,6 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
     if (oldWidget.streaming && !widget.streaming) {
       _expanded = false;
     }
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _followLiveWindow() {
-    if (!widget.active) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
   }
 
   static String _preview(String text) {
@@ -286,7 +276,10 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
     final textTheme = Theme.of(context).textTheme;
     final open = _open;
     final preview = open ? '' : _preview(widget.text);
-    _followLiveWindow();
+    final reasoningStyle = textTheme.bodySmall?.copyWith(
+      color: colors.textTertiary,
+      height: 1.6,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Column(
@@ -357,24 +350,24 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
                     ),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 96),
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        child: widget.active
-                            ? Text(
-                                widget.text.isEmpty ? '正在思考…' : widget.text,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.textTertiary,
-                                  height: 1.6,
-                                ),
-                              )
-                            : SelectableText(
-                                widget.text,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.textTertiary,
-                                  height: 1.6,
-                                ),
+                      child: widget.active
+                          ? SingleChildScrollView(
+                              // reverse 让窗口停在文本末尾；不需要 controller/jump。
+                              reverse: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              child: Text(
+                                widget.text.isEmpty
+                                    ? '正在思考…'
+                                    : _liveTail(widget.text),
+                                style: reasoningStyle,
                               ),
-                      ),
+                            )
+                          : SingleChildScrollView(
+                              child: SelectableText(
+                                widget.text,
+                                style: reasoningStyle,
+                              ),
+                            ),
                     ),
                   )
                 : const SizedBox(width: double.infinity, height: 0),
@@ -408,12 +401,15 @@ class _StreamingCursorState extends State<_StreamingCursor>
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) => Container(
-        width: 2.5,
-        height: 18,
-        color: color.withValues(alpha: 0.35 + 0.65 * _c.value),
+    // 光标每帧呼吸；单独成层，避免它把整条长回答的绘制层一起标脏。
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => Container(
+          width: 2.5,
+          height: 18,
+          color: color.withValues(alpha: 0.35 + 0.65 * _c.value),
+        ),
       ),
     );
   }
