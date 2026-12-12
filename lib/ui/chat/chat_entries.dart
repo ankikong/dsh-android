@@ -31,12 +31,17 @@ final class TurnProcessEntry extends ChatEntry {
     required this.process,
     required this.toolCalls,
     required this.messages,
+    this.cutSeq,
   });
 
   final int startSeq;
   final List<ChatEntry> process;
   final int toolCalls;
   final int messages;
+
+  /// 这一片结束在哪条插话（用户消息的 seq）；一轮的最后一片为 null。
+  /// 同一轮的多个片靠它区分 key，收起状态互不相串。
+  final int? cutSeq;
 
   int get thoughts => process
       .whereType<ChatItemEntry>()
@@ -48,7 +53,10 @@ final class TurnProcessEntry extends ChatEntry {
       .length;
 
   @override
-  String get key => 'tp$startSeq';
+  String get key => switch (cutSeq) {
+    final seq? => 'tp$startSeq@$seq',
+    null => 'tp$startSeq',
+  };
 }
 
 /// 最终回答下面的一行：步数、耗时和操作菜单。
@@ -143,99 +151,141 @@ List<ChatEntry> buildChatEntries(
     return null;
   }
 
-  final byTurn = <TurnTrace, List<ChatItem>>{};
-  for (final item in items) {
-    if (item is UserChatItem) continue;
-    final turn = turnFor(_seqOf(item));
-    if (turn == null) continue;
-    (byTurn[turn] ??= []).add(item);
-  }
-
-  final emitted = <TurnTrace>{};
   final entries = <ChatEntry>[];
-  for (final item in items) {
+  var index = 0;
+  while (index < items.length) {
+    final item = items[index];
     // 用户输入永远不折进过程，哪怕它的 seq 正好等于 turn/start。
     if (item is UserChatItem) {
       entries.add(ChatItemEntry(item));
+      index++;
       continue;
     }
     final turn = turnFor(_seqOf(item));
     if (turn == null) {
       entries.add(ChatItemEntry(item));
+      index++;
       continue;
     }
-    if (!emitted.add(turn)) continue;
-    final members = byTurn[turn]!;
-    AssistantChatItem? answer;
-    for (final member in members.reversed) {
-      if (member is AssistantChatItem && member.text.trim().isNotEmpty) {
-        answer = member;
-        break;
-      }
+    // 一轮可能被「运行中插话」切成多片：把整轮 items 一次取完，再按用户消息切片，
+    // 这样插话会落在它原本的 seq 位置，而不是被整轮折叠块甩到结果后面。
+    final members = <ChatItem>[];
+    while (index < items.length) {
+      final candidate = items[index];
+      final seq = _seqOf(candidate);
+      if (seq == null || seq > turn.endSeq! || turnFor(seq) != turn) break;
+      members.add(candidate);
+      index++;
     }
-    var processRaw = [
-      for (final member in members)
-        if (!identical(member, answer)) member,
-    ];
-    // 最终回答自己的思考也属于「中间过程」；回答正文留在折叠外。
-    if (answer != null && answer.reasoning.trim().isNotEmpty) {
-      processRaw = [
-        ...processRaw,
-        AssistantChatItem(
-          id: '${answer.id}-thinking',
-          rowKey: answer.rowKey,
-          seq: answer.seq,
-          time: answer.time,
-          text: '',
-          reasoning: answer.reasoning,
-          streaming: answer.streaming,
-          interrupted: answer.interrupted,
-          isFinalAnswer: false,
-          screenLine: answer.screenLine,
-          usage: answer.usage,
-          model: answer.model,
-        ),
-      ];
-      answer = AssistantChatItem(
-        id: answer.id,
-        rowKey: answer.rowKey,
-        seq: answer.seq,
-        time: answer.time,
-        text: answer.text,
-        reasoning: '',
-        streaming: answer.streaming,
-        interrupted: answer.interrupted,
-        isFinalAnswer: answer.isFinalAnswer,
-        screenLine: answer.screenLine,
-        usage: answer.usage,
-        model: answer.model,
-      );
-    }
-    final toolCalls = processRaw.whereType<ToolChatItem>().length;
-    final messages = processRaw
-        .whereType<AssistantChatItem>()
-        .where((item) => item.text.trim().isNotEmpty)
-        .length;
-    // 普通问答：只有一条思考（或什么都没有），不额外套一层。
-    if (toolCalls == 0 && messages == 0 && processRaw.length <= 1) {
-      for (final member in members) {
-        entries.add(ChatItemEntry(member));
-      }
-      entries.add(TurnFooterEntry(trace: turn, answerText: answer?.text ?? ''));
-      continue;
-    }
-    entries.add(
-      TurnProcessEntry(
-        startSeq: turn.startSeq,
-        process: groupToolCalls(processRaw),
-        toolCalls: toolCalls,
-        messages: messages,
-      ),
-    );
-    if (answer != null) entries.add(ChatItemEntry(answer));
-    entries.add(TurnFooterEntry(trace: turn, answerText: answer?.text ?? ''));
+    entries.addAll(_foldTurn(turn, members));
   }
   return _withDeliverables(entries, turns, presented);
+}
+
+/// 折叠一轮；轮内若有插话，按插话把过程切成多片，每片独立折叠，插话原样夹在中间。
+List<ChatEntry> _foldTurn(TurnTrace turn, List<ChatItem> members) {
+  final pieces = <List<ChatItem>>[[]];
+  final cuts = <UserChatItem>[];
+  for (final item in members) {
+    if (item is UserChatItem) {
+      cuts.add(item);
+      pieces.add([]);
+    } else {
+      pieces.last.add(item);
+    }
+  }
+  final entries = <ChatEntry>[];
+  for (var i = 0; i < pieces.length; i++) {
+    final last = i == pieces.length - 1;
+    final answer = _lastAnswer(pieces[i]);
+    entries.addAll(
+      _foldPiece(turn, pieces[i], answer, cutSeq: last ? null : cuts[i].seq),
+    );
+    if (!last) entries.add(ChatItemEntry(cuts[i]));
+  }
+  entries.add(
+    TurnFooterEntry(
+      trace: turn,
+      answerText: _lastAnswer(pieces.last)?.text ?? '',
+    ),
+  );
+  return entries;
+}
+
+AssistantChatItem? _lastAnswer(List<ChatItem> members) {
+  for (final member in members.reversed) {
+    if (member is AssistantChatItem && member.text.trim().isNotEmpty) {
+      return member;
+    }
+  }
+  return null;
+}
+
+List<ChatEntry> _foldPiece(
+  TurnTrace turn,
+  List<ChatItem> members,
+  AssistantChatItem? answer, {
+  required int? cutSeq,
+}) {
+  if (members.isEmpty) return const [];
+  var processRaw = [
+    for (final member in members)
+      if (!identical(member, answer)) member,
+  ];
+  final toolCalls = processRaw.whereType<ToolChatItem>().length;
+  final messages = processRaw
+      .whereType<AssistantChatItem>()
+      .where((item) => item.text.trim().isNotEmpty)
+      .length;
+  // 普通问答：只有一条思考（或什么都没有），不额外套一层。
+  if (toolCalls == 0 && messages == 0 && processRaw.length <= 1) {
+    return [for (final member in members) ChatItemEntry(member)];
+  }
+  var reply = answer;
+  // 最终回答自己的思考也属于「中间过程」；回答正文留在折叠外。
+  if (reply != null && reply.reasoning.trim().isNotEmpty) {
+    processRaw = [
+      ...processRaw,
+      AssistantChatItem(
+        id: '${reply.id}-thinking',
+        rowKey: reply.rowKey,
+        seq: reply.seq,
+        time: reply.time,
+        text: '',
+        reasoning: reply.reasoning,
+        streaming: reply.streaming,
+        interrupted: reply.interrupted,
+        isFinalAnswer: false,
+        screenLine: reply.screenLine,
+        usage: reply.usage,
+        model: reply.model,
+      ),
+    ];
+    reply = AssistantChatItem(
+      id: reply.id,
+      rowKey: reply.rowKey,
+      seq: reply.seq,
+      time: reply.time,
+      text: reply.text,
+      reasoning: '',
+      streaming: reply.streaming,
+      interrupted: reply.interrupted,
+      isFinalAnswer: reply.isFinalAnswer,
+      screenLine: reply.screenLine,
+      usage: reply.usage,
+      model: reply.model,
+    );
+  }
+  return [
+    TurnProcessEntry(
+      startSeq: turn.startSeq,
+      cutSeq: cutSeq,
+      process: groupToolCalls(processRaw),
+      toolCalls: toolCalls,
+      messages: messages,
+    ),
+    if (reply != null) ChatItemEntry(reply),
+  ];
 }
 
 /// 把每个结束轮的交付文件卡挂在这一轮最后：有脚注就放在脚注前（脚注仍是

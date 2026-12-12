@@ -180,6 +180,62 @@ void main() {
     expect(entries[3], isA<TurnFooterEntry>());
   });
 
+  test('轮内插话按 seq 落在过程与最终回答之间，不被甩到结果后面', () {
+    final turns = [
+      TurnTrace(
+        turn: 1,
+        startSeq: 10,
+        start: DateTime(2026, 12, 12),
+        endSeq: 40,
+        end: DateTime(2026, 12, 12, 0, 1),
+        endReason: const TurnEndReason('completed'),
+        spans: const [],
+      ),
+    ];
+    UserChatItem user(int seq, String text) => UserChatItem(
+      seq: seq,
+      time: DateTime(2026, 12, 12),
+      text: text,
+      images: const [],
+      files: const [],
+    );
+    final entries = buildChatEntries([
+      user(5, '开始'),
+      const AssistantChatItem(id: 'a1', seq: 12, text: '', reasoning: 'think'),
+      ToolChatItem(
+        callId: 't1',
+        name: 'bash',
+        arguments: '{}',
+        status: ToolStatus.succeeded,
+        seq: 15,
+      ),
+      const AssistantChatItem(
+        id: 'a2',
+        seq: 18,
+        text: '插话前的最后一句',
+        reasoning: '',
+      ),
+      user(20, '插话一'),
+      const AssistantChatItem(id: 'a3', seq: 25, text: '', reasoning: 'think2'),
+      user(35, '插话二'),
+      const AssistantChatItem(id: 'a4', seq: 38, text: '最终回答', reasoning: ''),
+    ], turns);
+
+    final keys = entries.map((entry) => entry.key).toList();
+    expect(keys.toSet().length, keys.length);
+    expect(entries[3], isA<ChatItemEntry>());
+    expect((entries[3] as ChatItemEntry).item, isA<UserChatItem>());
+    expect(((entries[3] as ChatItemEntry).item as UserChatItem).text, '插话一');
+    expect(entries[5], isA<ChatItemEntry>());
+    expect((entries[5] as ChatItemEntry).item, isA<UserChatItem>());
+    expect(((entries[5] as ChatItemEntry).item as UserChatItem).text, '插话二');
+    expect(
+      ((entries[6] as ChatItemEntry).item as AssistantChatItem).text,
+      '最终回答',
+    );
+    expect((entries.last as TurnFooterEntry).answerText, '最终回答');
+  });
+
   test('结束轮的交付文件插在最终回答之后、脚注之前', () {
     final turns = [
       TurnTrace(
