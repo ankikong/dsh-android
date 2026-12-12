@@ -313,3 +313,44 @@ provider key。
 | 启动 | `am start -n cn.ankikong.dsh/cn.ankikong.dsh_android.MainActivity` | 进程存活，`topResumedActivity` 为该 Activity |
 
 未跑：真机（Redmi Note 5）；CI 发版工作流（tag 由工作流自动创建）。
+
+### 2026-12-11，通知二级页 + 分类/系统声音震动（Redmi Note 5，Android 11）
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 状态层 | `flutter test test/state/notifications_test.dart` | 12 项：默认/老配置迁移、分类持久化、权限拒绝不改状态、关闭总开关停保活、测试提醒只在总开关打开时发 |
+| 页面/widget | `flutter test test/ui/notifications_page_test.dart` | 8 项：入口汇总与跳转、子开关禁用、权限提示条、测试提醒调用、三类全关提示、再次授权后收掉旧提示 |
+| 真机入口 | 设置 → 通知设置 | 一级页只剩一个入口；二级页总开关/三类/提醒方式说明/测试提醒/保活/系统入口齐全，不再有 App 内铃声/震动开关 |
+| 提醒通道 | App 启动后 `dumpsys notification --noredact` | 只有一个 `dsh_alerts_v3`「DSH 提醒」：importance=4、`mSound=content://settings/system/notification_sound`、`mVibration=[0,250,200,250]`、`mVibrationEnabled=true`，无通道组 |
+| 测试提醒 | 打开总开关后点「发送测试提醒」 | 通知记录为 `channel=dsh_alerts_v3`；`dsh_alerts`、`dsh_alert_sound[_vibrate]`、`dsh_alert_vibrate`、`dsh_alert_silent` 均为 `mDeleted=true` |
+| 系统入口 | 通知页「系统通知设置」 | 系统页只显示一个「DSH 提醒」和「DSH 保活」；点进提醒通道，高级里有「提示音：默认通知提示音」「振动：开」；页面显示「已删除 6 个类别」（本机经历过开发中间通道；1.0.1 升级只会删 1 个） |
+| 全新安装 | redroid 卸载重装最终包后 `dumpsys notification` | 只有 `dsh_alerts_v3`，没有 `mDeleted` 的旧类别；清理不存在的旧通道不会在系统里留下「已删除类别」 |
+| 保活 | 打开/关闭「状态栏保活」 | `dumpsys activity services`：`isForeground=true foregroundId=4101`，通道 `dsh_keepalive` importance=2；关闭后服务记录消失 |
+| 持久化 | `am force-stop` 后重开 | 总开关/三类保持，一级页摘要同步；验证后已把真机总开关恢复为关闭 |
+| 静态/全量 | `flutter analyze`、`flutter test` | No issues；199 项通过 |
+| 构建 | `tool/build_apk.sh --debug --arm64` | Kotlin 编译通过，APK 覆盖安装成功 |
+
+未做听觉确认：设备处于勿扰（`zen_mode=1`）+ 振动模式、通知音量为 0，测试提醒不会出声；通道的 `mSound` / `mVibration` / `mImportance` 已由 `dumpsys` 和系统通道设置页核对。
+
+### 2026-12-11，Android 13+ 通知权限（redroid14，Android 14，x86_64）
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 首次拒绝 | 设置 → 通知设置 → 打开「允许通知」→ 系统弹窗选 DON'T ALLOW | 开关保持关闭；提示「通知权限未授予，请到系统设置里允许通知」+「去设置」；`dumpsys package` 为 `granted=false` |
+| 再次允许 | 再点开关 → ALLOW | 开关打开，三类提醒可操作；`granted=true` |
+| 系统里撤销 | `pm revoke ... POST_NOTIFICATIONS`，home 后切回 | 通知页显示「系统通知已关闭」提示条和「去设置」 |
+| 去设置 | 点提示条「去设置」 | 打开系统「DSH 远程」通知页，显示未允许通知 |
+| 清理 | `pm clear` + `pm revoke` | 恢复未配置状态 |
+
+未复测：再次授权后旧 snackbar 收掉（安装包为修复前；该行为由 `test/ui/notifications_page_test.dart` 覆盖）。
+
+### 2026-12-12，任务结束提醒（状态层 + watcher；真机待补）
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 状态层 | `flutter test test/state/notifications_test.dart` | 18 项：默认/迁移含「任务结束」、四个分类持久化、`turnEnd` 开关门控、测试提醒；`TurnCompletionTracker` 5 项（首次只建基线、只认新的 completed、aborted 不算、一次快照多轮取最新、reset） |
+| watcher | `flutter test test/ui/notification_watcher_test.dart` | 3 项：后台新完成轮发通知（标题/正文含用时）；前台完成不打扰，后台旧轮不重复；aborted 不通知 |
+| 全量 | `flutter analyze`、`flutter test` | No issues；208 项通过 |
+| 真机 | Redmi Note 5，空白会话发长句和 `OK` | 两次 `POST /api/session/prompt` 均 10 秒超时，没跑完一轮，因此没有结束通知可验；验证用的通知/保活开关已恢复关闭，屏幕超时已恢复 |
+
+未跑：真实 Host 上一轮完成后台通知（等 Host 网络恢复，或另起临时 mock Host 再验；本轮不改用户现有会话）。

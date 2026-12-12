@@ -4,9 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/chat.dart';
 import '../../state/notifications.dart';
+import '../common/format.dart';
 
 /// Watches the open conversation while the app is in the background and emits
-/// system notifications for new approvals, questions and failures.
+/// system notifications for new approvals, questions, failures and finished turns.
 class NotificationWatcher extends ConsumerStatefulWidget {
   const NotificationWatcher({super.key, required this.sessionId});
 
@@ -24,6 +25,7 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
   final _seenApprovals = <String>{};
   final _seenQuestions = <String>{};
   int _lastErrorSeq = -1;
+  final _turnEnds = TurnCompletionTracker();
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
       _seenApprovals.clear();
       _seenQuestions.clear();
       _lastErrorSeq = -1;
+      _turnEnds.reset();
       _sub = ref.listenManual<ChatSnapshot>(
         chatProvider(widget.sessionId),
         _onSnapshot,
@@ -71,6 +74,17 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
     final title = next.title?.trim().isNotEmpty == true
         ? next.title!
         : 'DSH 远程';
+    final completed = _turnEnds.update(next.turns);
+    if (!_resumed && completed != null) {
+      final duration = completed.duration;
+      notifier.notify(
+        kind: NotificationKind.turnEnd,
+        title: title,
+        body: duration == null
+            ? '任务已完成'
+            : '任务已完成 · 用时 ${formatDuration(duration)}',
+      );
+    }
     if (_resumed) {
       _seenApprovals
         ..clear()
@@ -87,7 +101,11 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
     }
     for (final request in next.approvals.values) {
       if (_seenApprovals.add(request.eventId)) {
-        notifier.notify(title: title, body: '需要确认：${request.toolName}');
+        notifier.notify(
+          kind: NotificationKind.approval,
+          title: title,
+          body: '需要确认：${request.toolName}',
+        );
       }
     }
     for (final request in next.questions.values) {
@@ -95,14 +113,22 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
         final question = request.questions.isEmpty
             ? '需要你的回答'
             : request.questions.first.question;
-        notifier.notify(title: title, body: '需要回答：$question');
+        notifier.notify(
+          kind: NotificationKind.question,
+          title: title,
+          body: '需要回答：$question',
+        );
       }
     }
     for (final item in next.items.whereType<NoticeChatItem>()) {
       final seq = item.seq;
       if (item.kind == 'error' && seq > _lastErrorSeq) {
         _lastErrorSeq = seq;
-        notifier.notify(title: title, body: item.text);
+        notifier.notify(
+          kind: NotificationKind.error,
+          title: title,
+          body: item.text,
+        );
       }
     }
   }

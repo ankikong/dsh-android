@@ -1,6 +1,7 @@
 package cn.ankikong.dsh_android
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,12 +23,13 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        DshNotifications.ensureChannels(this)
+        DshNotifications.prepareChannels(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
                     "requestPermission" -> requestNotificationPermission(result)
+                    "openNotificationSettings" -> openNotificationSettings(result)
                     "startKeepAlive" -> {
                         val intent = Intent(this, KeepAliveService::class.java)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -133,10 +135,25 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun areNotificationsEnabled(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager != null && !manager.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         }
         return true
+    }
+
+    /// 系统级通知开关（或 Android 13 权限）被关掉时，App 自己弹不了权限框，只能送到系统页。
+    private fun openNotificationSettings(result: MethodChannel.Result) {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+            result.success(true)
+        } catch (e: ActivityNotFoundException) {
+            result.error("no-settings", "没有找到系统通知设置页", null)
+        }
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
@@ -145,7 +162,8 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            result.success(true)
+            // 低版本没有运行时权限，被关掉只能是系统设置里禁用，App 无法代弹。
+            result.success(false)
             return
         }
         if (pendingPermissionResult != null) {

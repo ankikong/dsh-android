@@ -8,6 +8,8 @@ import '../common/backdrop.dart';
 import '../common/glass_card.dart';
 import '../hosts/host_pages.dart';
 import 'about_page.dart';
+import 'notifications_page.dart';
+import 'settings_section.dart';
 import '../workspace/workspaces_page.dart';
 import '../theme/theme.dart';
 
@@ -47,7 +49,7 @@ class SettingsPage extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _SectionTitle('主机'),
+                          const SettingsSectionTitle('主机'),
                           GlassCard(
                             padding: const EdgeInsets.symmetric(vertical: 6),
                             child: Column(
@@ -128,7 +130,7 @@ class SettingsPage extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(height: 24),
-                          _SectionTitle('工作区'),
+                          const SettingsSectionTitle('工作区'),
                           GlassCard(
                             padding: const EdgeInsets.symmetric(vertical: 6),
                             child: ListTile(
@@ -147,7 +149,7 @@ class SettingsPage extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(height: 24),
-                          _SectionTitle('外观'),
+                          const SettingsSectionTitle('外观'),
                           GlassCard(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,47 +226,32 @@ class SettingsPage extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(height: 24),
-                          _SectionTitle('通知'),
+                          const SettingsSectionTitle('通知'),
                           GlassCard(
-                            child: Column(
-                              children: [
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('允许通知'),
-                                  subtitle: const Text('后台时提示失败、需要确认或需要回答'),
-                                  value: notifications.enabled,
-                                  onChanged: (value) async {
-                                    final ok = await ref
-                                        .read(notificationsProvider.notifier)
-                                        .setEnabled(value);
-                                    if (!ok && context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            const SnackBar(
-                                              content: Text('通知权限未授予'),
-                                            ),
-                                          );
-                                    }
-                                  },
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: ListTile(
+                              leading: Icon(
+                                notifications.enabled
+                                    ? AppIcons.notificationsOn
+                                    : AppIcons.notificationsOff,
+                              ),
+                              title: const Text('通知设置'),
+                              subtitle: Text(
+                                _notificationSummary(notifications),
+                              ),
+                              trailing: const Icon(
+                                AppIcons.disclosure,
+                                size: 16,
+                              ),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const NotificationsPage(),
                                 ),
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('状态栏保活'),
-                                  subtitle: const Text('常驻通知，保持远程连接；会增加耗电'),
-                                  value: notifications.keepAlive,
-                                  onChanged: notifications.enabled
-                                      ? (value) => ref
-                                            .read(
-                                              notificationsProvider.notifier,
-                                            )
-                                            .setKeepAlive(value)
-                                      : null,
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 24),
-                          _SectionTitle('关于'),
+                          const SettingsSectionTitle('关于'),
                           GlassCard(
                             padding: const EdgeInsets.symmetric(vertical: 6),
                             child: ListTile(
@@ -317,19 +304,19 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-    child: Text(
-      text,
-      style: AppType.eyebrow(color: DshColors.of(context).textTertiary),
-    ),
-  );
+String _notificationSummary(NotificationSettings settings) {
+  if (!settings.enabled) return '已关闭，不会发送通知';
+  final kinds = [
+    if (settings.approvals) '确认',
+    if (settings.questions) '回答',
+    if (settings.errors) '失败',
+    if (settings.turnEnd) '结束',
+  ];
+  final parts = [
+    kinds.isEmpty ? '未选择提醒内容' : kinds.join('/'),
+    if (settings.keepAlive) '保活中',
+  ];
+  return '已开启 · ${parts.join(' · ')}';
 }
 
 class _AccentDot extends StatelessWidget {

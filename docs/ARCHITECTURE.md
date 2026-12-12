@@ -50,7 +50,7 @@ lib/
     commands.dart           斜杠命令目录
     drafts.dart             按「主机 + 会话」保存草稿
     attachments.dart        工具结果里的 durable 图片
-    notifications.dart      通知 / 前台保活设置
+    notifications.dart      通知偏好（分类/权限）与前台保活
     usage.dart              用量/上下文压力折叠；打开会话叠 session/control 用量帧
     settings.dart           外观偏好
   ui/
@@ -63,7 +63,7 @@ lib/
     files/                  文件浏览、预览、下载/打开
     terminal/               xterm 终端页
     workspace/              工作区管理页
-    settings/               设置、关于/许可
+    settings/               设置、通知二级页、关于/许可
 third_party/dsh_client/     纯 Dart DSH 客户端（vendor）
 tool/                       probe/mock/inspect 探针、engine Maven 仓、构建脚本
 test/                       client/state/ui 测试

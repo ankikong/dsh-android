@@ -10,7 +10,7 @@ import android.os.IBinder
 class KeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
-        DshNotifications.ensureChannels(this)
+        DshNotifications.ensureKeepAliveChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
