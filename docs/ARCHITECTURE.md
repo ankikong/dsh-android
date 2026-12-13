@@ -150,8 +150,9 @@ disconnected ──connect()──> connecting ──ok──> connected
   最后一段（`sessionDirectories`）。`SessionDirectoryFilter` 默认跟随当前打开会话的 cwd；
   用户显式选目录或「全部目录」后固定，切换主机恢复默认。`activeSessionDirectoryFilterProvider`
   是侧栏列表与聊天 `/new` 的共同来源，选择后对普通/归档列表同时生效。
-- 新建：`client.createSession(workspaceId|cwd)`；随后选中并打开聊天页。模式由 Host 默认值
-  决定，新对话页可再切换（见 4.5）。
+- 新建：`client.createSession(workspaceId|cwd)`；同工作区/同 cwd 里还没开始第一轮的空白
+  会话优先复用（`reusableBlank`），随后选中并打开聊天页。Host 返回的 id 可能与传入不同
+  （空白已开始/已归档时另建）；模式由 Host 默认值决定，新对话页可再切换（见 4.5）。
 - 重命名/归档/删除：以 Host 返回值为准；失败显示错误，不乐观改本地唯一状态。
 
 ## 4. 聊天

@@ -297,6 +297,10 @@ final sessionId = created.sessionId;
 
 - `cwd`、`workspaceId`、`agentPreset`、`sessionId` 都不给时，Host 用 `dsh web` 进程的 cwd（`src/session_api.dart:336-340`）。
 - 传 `sessionId` 是 adopt/resume 已存会话；另一个进程持有 writer 时会得到 `session/writer-held`（同上）。
+- 复用空白会话：`sessionId` 指向同 cwd、还没开始第一轮的会话时，Host 直接复用；
+  已归档或已有 `turn/start` 时 Host 会另建一条，返回的 id 与传入不同。cwd 不一致会
+  返回 `session/conflict`。本 app 在 `reusableBlank` 里按工作区/cwd 匹配，收到
+  `session/conflict` 时退回普通新建。
 - 返回 `SessionCreated(sessionId, agentPreset)`（`src/models.dart:683-687`）。
 
 归档：

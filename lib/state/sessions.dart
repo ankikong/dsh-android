@@ -143,25 +143,49 @@ class SessionsState {
   final bool loading;
   final Object? error;
 
-  /// 侧栏默认显示的会话：非归档、非子代理，置顶在前，其余按更新时间倒序。
-  List<SessionSummary> get visible {
+  /// 侧栏要显示的会话：非归档、非子代理，置顶在前，其余按更新时间倒序。
+  ///
+  /// 空白会话只在它是当前会话时出现（与 DSH Web 一致），并置顶；这样
+  /// 点「新建会话」后切到别的会话，列表里不会一直堆着「新会话」行。
+  List<SessionSummary> visibleFor(String? selectedId) {
     final list = [
       for (final s in all)
-        if (!s.isSubagent && !archived.contains(s.sessionId)) s,
+        if (!s.isSubagent &&
+            !archived.contains(s.sessionId) &&
+            (!s.blank || s.sessionId == selectedId))
+          s,
     ];
-    list.sort((a, b) {
-      final ap = pinned.contains(a.sessionId);
-      final bp = pinned.contains(b.sessionId);
-      if (ap != bp) return ap ? -1 : 1;
-      return b.updatedAt.compareTo(a.updatedAt);
-    });
+    list.sort(_byPinThenTime);
+    if (selectedId == null) return list;
+    final index = list.indexWhere((s) => s.sessionId == selectedId);
+    if (index > 0 && list[index].blank) {
+      list.insert(0, list.removeAt(index));
+    }
     return list;
   }
 
-  List<SessionSummary> get archivedSessions => [
-    for (final s in all)
-      if (!s.isSubagent && archived.contains(s.sessionId)) s,
-  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  /// 没有选中态时的列表；空白会话全部隐藏。
+  List<SessionSummary> get visible => visibleFor(null);
+
+  /// 归档列表；空白会话同样只保留当前选中的那条。
+  List<SessionSummary> archivedSessionsFor(String? selectedId) {
+    return [
+      for (final s in all)
+        if (!s.isSubagent &&
+            archived.contains(s.sessionId) &&
+            (!s.blank || s.sessionId == selectedId))
+          s,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  List<SessionSummary> get archivedSessions => archivedSessionsFor(null);
+
+  int _byPinThenTime(SessionSummary a, SessionSummary b) {
+    final ap = pinned.contains(a.sessionId);
+    final bp = pinned.contains(b.sessionId);
+    if (ap != bp) return ap ? -1 : 1;
+    return b.updatedAt.compareTo(a.updatedAt);
+  }
 
   SessionSummary? byId(String id) {
     for (final s in all) {
@@ -186,6 +210,58 @@ class SessionsState {
     loading: loading ?? this.loading,
     error: clearError ? null : (error ?? this.error),
   );
+}
+
+/// 找一个可复用的空白会话，供「新建会话」传给 `session/create` 的
+/// `sessionId` 直接复用。
+///
+/// 与 DSH Web 的 New Session 一致：同工作区（或同 cwd）里还没开始第一轮的
+/// 空白会话可以直接接着用，草稿和已选模式都保留，Host 上也不会每点一次
+/// 「新建会话」就多一条永远不用的空白会话。
+///
+/// 没给工作区/cwd 时（Host 默认目录）只挑不属于任何工作区的空白会话；
+/// Host 判定目录不一致会返回 `session/conflict`，调用方放弃复用再新建。
+SessionSummary? reusableBlank({
+  required SessionsState state,
+  String? workspaceId,
+  String? cwd,
+}) {
+  Workspace? workspace;
+  if (workspaceId != null) {
+    for (final item in state.workspaces) {
+      if (item.workspaceId == workspaceId) {
+        workspace = item;
+        break;
+      }
+    }
+    if (workspace == null) return null;
+  }
+  final target = normalizeSessionCwd(workspace?.path ?? cwd);
+  if (workspace != null && target == null) return null;
+  final members = workspace?.sessionIds.toSet();
+  SessionSummary? best;
+  for (final session in state.all) {
+    if (!session.blank || session.isSubagent) continue;
+    if (state.archived.contains(session.sessionId)) continue;
+    if (members != null && !members.contains(session.sessionId)) continue;
+    final sessionCwd = normalizeSessionCwd(session.cwd);
+    if (target != null) {
+      if (sessionCwd != target) continue;
+    } else {
+      // Host 默认目录：只复用不挂在任何工作区下的空白会话。
+      if (sessionCwd == null) continue;
+      if (state.workspaces.any(
+        (w) => w.sessionIds.contains(session.sessionId),
+      )) {
+        continue;
+      }
+    }
+    // 有多个空白会话时挑最近活跃的，优先回到刚离开的那条（草稿也最新）。
+    if (best == null || session.updatedAt.isAfter(best.updatedAt)) {
+      best = session;
+    }
+  }
+  return best;
 }
 
 class SessionsController extends AsyncNotifier<SessionsState> {
@@ -511,10 +587,26 @@ class SessionsController extends AsyncNotifier<SessionsState> {
   Future<SessionCreated> create({String? workspaceId, String? cwd}) async {
     final conn = ref.read(connectionProvider).value;
     if (conn == null) throw StateError('未连接主机');
-    final created = await conn.client.createSession(
-      workspaceId: workspaceId,
-      cwd: cwd,
-    );
+    final value = state.value;
+    final blank = value == null
+        ? null
+        : reusableBlank(state: value, workspaceId: workspaceId, cwd: cwd);
+    SessionCreated created;
+    try {
+      created = await conn.client.createSession(
+        workspaceId: workspaceId,
+        cwd: cwd,
+        sessionId: blank?.sessionId,
+      );
+    } on DshRemoteException catch (e) {
+      if (blank == null || e.code != 'session/conflict') rethrow;
+      // 复用的空白会话目录和本次请求不一致（例如 Host 默认目录变了）：
+      // 放弃复用，按普通新建重试一次。冲突发生在建会话之前，不会重复。
+      created = await conn.client.createSession(
+        workspaceId: workspaceId,
+        cwd: cwd,
+      );
+    }
     await refresh();
     return created;
   }

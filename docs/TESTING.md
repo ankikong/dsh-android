@@ -380,6 +380,20 @@ provider key。
 | 真机（Intent） | debug 包，`am start --es cn.ankikong.dsh_android.SESSION_ID <id>` 冷启动/热启动 | `SharedPreferences` 的 `session.selection` 从会话 A 切到目标会话 B，再切回 A；冷启动和 `onNewIntent` 两条路径均生效 |
 | 真机（真实通知） | 用户双机测试旧包 | 旧包只有当前打开会话有通知；新包待双机回归：切到其它会话后，由 Host 产生审批/提问/失败/结束，并点通知跳到对应会话 |
 
+### 2026-12-13，侧栏空白会话只在当前时显示（Redmi Note 5，Android 11）
+
+| 项 | 证据/操作 | 结论 |
+|---|---|---|
+| 状态层 | `flutter test test/state/sessions_test.dart` | 新增 7 项：当前空白可见并置顶、归档列表隐藏空白、工作区/cwd/无目标复用、多条空白取最近、已开始/归档/子代理不复用 |
+| 侧栏 widget | `flutter test test/ui/sessions_pane_test.dart` | 新增 1 项：空白行只在选中时出现并置顶 |
+| 全量 | `flutter analyze`、`flutter test` | No issues；235 项通过 |
+| 构建/安装 | `tool/build_apk.sh --debug --arm64`；`adb -s b980400 install -r` | 构建成功，覆盖安装保留主机与凭据 |
+| 真机（隐藏） | 在 `dsh-android` 工作区新建会话 → 抽屉显示「26 个会话」且「新会话」置顶 → 切到 `dsh-go 使用 SQLite 的用途` → 再开抽屉 | 「新会话」行消失，计数变「25 个会话」；会话仍留在 Host，只是不再列出 |
+| 真机（复用） | 同一工作区再次「新建会话」→ 选 `dsh-android` | `shared_prefs` 的 `session.selection.v1` 仍是首次的 `session-ed14cff8-…`，没有新建会话 id |
+| 真机（草稿） | 在该空白输入 `draft-test-123` → 切到别的会话 → 再新建并选 `dsh-android` | 输入框恢复 `draft-test-123`；验证后已清空该草稿 |
+
+未跑：无工作区（Host 默认目录）的复用只在 `reusableBlank` 单测覆盖；真机本轮都用 `dsh-android` 工作区。
+
 ### 2026-12-12，运行中插话排序（轮内切片）
 
 | 项 | 证据/操作 | 结论 |

@@ -69,10 +69,10 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
 
   Future<void> _pickDirectory() async {
     final sessions = ref.read(sessionsProvider).value ?? SessionsState.empty;
-    final directories = sessionDirectories(sessions.all);
+    final selectedId = ref.read(selectedSessionProvider);
+    final directories = sessionDirectories(sessions.visibleFor(selectedId));
     final preference = ref.read(sessionDirectoryFilterProvider);
     final current = ref.read(activeSessionDirectoryFilterProvider);
-    final selectedId = ref.read(selectedSessionProvider);
     final selected = selectedId == null ? null : sessions.byId(selectedId);
     final selectedDirectory = normalizeSessionCwd(selected?.cwd);
     final picked = await showModalBottomSheet<String>(
@@ -97,7 +97,7 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
                       Text('按目录筛选', style: text.titleMedium),
                       const Spacer(),
                       Text(
-                        '${sessions.visible.length} 个会话',
+                        '${sessions.visibleFor(selectedId).length} 个会话',
                         style: text.labelSmall?.copyWith(
                           color: colors.textTertiary,
                         ),
@@ -217,9 +217,11 @@ class _SessionsPaneState extends ConsumerState<SessionsPane> {
     final surfaces = DshSurfaces.of(context);
     final query = _search.text.trim().toLowerCase();
     final filter = ref.watch(activeSessionDirectoryFilterProvider);
-    final directories = sessionDirectories(sessions.all);
+    final directories = sessionDirectories(sessions.visibleFor(selected));
     final base = sessionsInDirectory(
-      _showArchived ? sessions.archivedSessions : sessions.visible,
+      _showArchived
+          ? sessions.archivedSessionsFor(selected)
+          : sessions.visibleFor(selected),
       filter,
     );
     final list = query.isEmpty

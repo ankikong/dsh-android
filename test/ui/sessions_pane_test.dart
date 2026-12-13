@@ -37,11 +37,20 @@ SessionSummary session(String id, String title, String cwd) => SessionSummary(
   projections: SessionProjections(0, {'title': title}),
 );
 
+SessionSummary blankSession(String id, String cwd) => SessionSummary(
+  sessionId: id,
+  updatedAt: DateTime(2026, 12, 8),
+  running: false,
+  blank: true,
+  agentAvailable: true,
+  cwd: cwd,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const host = WebHost(id: 'web-1', name: '主机', url: 'https://dsh.example.com');
-  final state = SessionsState(
+  final defaultState = SessionsState(
     all: [
       session('a', 'Alpha chat', '/home/me/alpha'),
       session('b', 'Beta chat', '/home/me/beta'),
@@ -59,11 +68,14 @@ void main() {
     double width = 320,
     ThemeData? theme,
     bool embedded = false,
+    SessionsState? state,
   }) => ProviderScope(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       activeHostProvider.overrideWithValue(host),
-      sessionsProvider.overrideWith(() => FakeSessionsController(state)),
+      sessionsProvider.overrideWith(
+        () => FakeSessionsController(state ?? defaultState),
+      ),
       selectedSessionProvider.overrideWith(
         () => FakeSelectedSessionController(selectedId),
       ),
@@ -106,6 +118,32 @@ void main() {
     );
     final color = (container.decoration! as BoxDecoration).color!;
     expect(color.a, closeTo(0.72, 0.01));
+  });
+
+  testWidgets('空白会话只在当前选中时显示，并置顶', (tester) async {
+    final withBlank = SessionsState(
+      all: [
+        session('a', 'Alpha chat', '/home/me/alpha'),
+        blankSession('new', '/home/me/alpha'),
+      ],
+    );
+
+    await tester.pumpWidget(wrap(selectedId: 'a', state: withBlank));
+    await tester.pumpAndSettle();
+    expect(find.text('新会话'), findsNothing);
+    expect(find.text('Alpha chat'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SessionsPane)),
+    );
+    container.read(selectedSessionProvider.notifier).select('new');
+    await tester.pumpAndSettle();
+    expect(find.text('新会话'), findsOneWidget);
+    expect(find.text('Alpha chat'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('新会话')).dy,
+      lessThan(tester.getTopLeft(find.text('Alpha chat')).dy),
+    );
   });
 
   testWidgets('目录筛选行打开后可按目录缩小列表', (tester) async {
