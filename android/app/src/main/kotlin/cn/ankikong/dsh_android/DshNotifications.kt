@@ -12,6 +12,7 @@ import android.provider.Settings
 object DshNotifications {
     const val KEEPALIVE_CHANNEL = "dsh_keepalive"
     const val KEEPALIVE_ID = 4101
+    const val EXTRA_SESSION_ID = "cn.ankikong.dsh_android.SESSION_ID"
 
     /**
      * 单个提醒通道：默认响铃 + 震动。声音/震动/重要性由用户在系统通知设置里调整；
@@ -62,19 +63,30 @@ object DshNotifications {
         )
     }
 
-    fun contentIntent(context: Context): PendingIntent {
+    fun contentIntent(
+        context: Context,
+        sessionId: String? = null,
+        requestCode: Int = 0,
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (sessionId != null) putExtra(EXTRA_SESSION_ID, sessionId)
         }
         return PendingIntent.getActivity(
             context,
-            0,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
-    fun alert(context: Context, id: Int, title: String, body: String) {
+    fun alert(
+        context: Context,
+        id: Int,
+        title: String,
+        body: String,
+        sessionId: String?,
+    ) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
         ensureAlertChannel(context)
@@ -84,7 +96,7 @@ object DshNotifications {
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(context))
+            .setContentIntent(contentIntent(context, sessionId, id))
         manager.notify(id, builder.build())
     }
 

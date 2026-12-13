@@ -78,11 +78,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     final content = Column(
       children: [
-        if (selectedId != null)
-          NotificationWatcher(
-            key: ValueKey('notify-$selectedId'),
-            sessionId: selectedId,
-          ),
+        const NotificationWatcher(),
         _Header(
           title: isSubagent
               ? '子代理 · ${followTitle ?? selected?.title ?? '会话'}'

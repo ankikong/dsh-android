@@ -1,17 +1,19 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/chat.dart';
+import '../../state/connection.dart';
 import '../../state/notifications.dart';
-import '../common/format.dart';
+import '../../state/sessions.dart';
 
-/// Watches the open conversation while the app is in the background and emits
-/// system notifications for new approvals, questions, failures and finished turns.
+/// 后台提醒：监听 Host 的全局 `$events`，覆盖所有会话的确认、提问、失败和结束。
+///
+/// 结束提醒是轻量语义（“任务已结束”）：这里没有打开会话的转录，拿不到
+/// `turn/end` 的完成原因和用时。要精确语义需要为运行中的会话另开 watch。
 class NotificationWatcher extends ConsumerStatefulWidget {
-  const NotificationWatcher({super.key, required this.sessionId});
-
-  final String sessionId;
+  const NotificationWatcher({super.key});
 
   @override
   ConsumerState<NotificationWatcher> createState() =>
@@ -20,12 +22,13 @@ class NotificationWatcher extends ConsumerStatefulWidget {
 
 class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
     with WidgetsBindingObserver {
-  late final ProviderSubscription<ChatSnapshot> _sub;
+  StreamSubscription<HostEvent>? _events;
   bool _resumed = true;
+
   final _seenApprovals = <String>{};
   final _seenQuestions = <String>{};
-  int _lastErrorSeq = -1;
-  final _turnEnds = TurnCompletionTracker();
+  final _running = <String, bool>{};
+  final _lastErrorNotifiedAt = <String, DateTime>{};
 
   @override
   void initState() {
@@ -33,33 +36,26 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
     WidgetsBinding.instance.addObserver(this);
     _resumed =
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    _sub = ref.listenManual<ChatSnapshot>(
-      chatProvider(widget.sessionId),
-      _onSnapshot,
-      fireImmediately: true,
-    );
-  }
 
-  @override
-  void didUpdateWidget(NotificationWatcher oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sessionId != widget.sessionId) {
-      _sub.close();
-      _seenApprovals.clear();
-      _seenQuestions.clear();
-      _lastErrorSeq = -1;
-      _turnEnds.reset();
-      _sub = ref.listenManual<ChatSnapshot>(
-        chatProvider(widget.sessionId),
-        _onSnapshot,
-        fireImmediately: true,
-      );
-    }
+    // 用会话目录建立 running 基线：首次看到某会话时只记录状态，不把
+    // “打开 App 时就已经在跑”的历史状态当成一次新的结束。
+    ref.listenManual<AsyncValue<SessionsState>>(sessionsProvider, (_, next) {
+      final state = next.value;
+      if (state == null) return;
+      for (final session in state.all) {
+        _running.putIfAbsent(session.sessionId, () => session.running);
+      }
+    }, fireImmediately: true);
+
+    ref.listenManual<Stream<HostEvent>>(hostEventsProvider, (_, next) {
+      unawaited(_events?.cancel());
+      _events = next.listen(_onHostEvent);
+    }, fireImmediately: true);
   }
 
   @override
   void dispose() {
-    _sub.close();
+    unawaited(_events?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -69,68 +65,70 @@ class _NotificationWatcherState extends ConsumerState<NotificationWatcher>
     _resumed = state == AppLifecycleState.resumed;
   }
 
-  void _onSnapshot(ChatSnapshot? previous, ChatSnapshot next) {
-    final notifier = ref.read(notificationsProvider.notifier);
-    final title = next.title?.trim().isNotEmpty == true
-        ? next.title!
-        : 'DSH 远程';
-    final completed = _turnEnds.update(next.turns);
-    if (!_resumed && completed != null) {
-      final duration = completed.duration;
-      notifier.notify(
-        kind: NotificationKind.turnEnd,
-        title: title,
-        body: duration == null
-            ? '任务已完成'
-            : '任务已完成 · 用时 ${formatDuration(duration)}',
-      );
-    }
-    if (_resumed) {
-      _seenApprovals
-        ..clear()
-        ..addAll(next.approvals.keys);
-      _seenQuestions
-        ..clear()
-        ..addAll(next.questions.keys);
-      for (final item in next.items) {
-        if (item is NoticeChatItem && item.kind == 'error') {
-          _lastErrorSeq = item.seq;
+  void _onHostEvent(HostEvent event) {
+    switch (event) {
+      case ApprovalRequestedEvent(:final request):
+        if (!_seenApprovals.add(request.eventId)) return;
+        if (_resumed) return;
+        _notify(
+          NotificationKind.approval,
+          request.sessionId,
+          '需要确认：${request.toolName}',
+        );
+      case UserQuestionRequestedEvent(:final request):
+        if (!_seenQuestions.add(request.eventId)) return;
+        if (_resumed) return;
+        _notify(
+          NotificationKind.question,
+          request.sessionId,
+          request.questions.isEmpty
+              ? '需要你的回答'
+              : '需要回答：${request.questions.first.question}',
+        );
+      case SessionErrorEvent(:final sessionId, :final message):
+        if (_resumed) return;
+        _lastErrorNotifiedAt[sessionId] = DateTime.now();
+        _notify(
+          NotificationKind.error,
+          sessionId,
+          message.trim().isEmpty ? '任务失败' : message,
+        );
+      case SessionStatusEvent(:final sessionId, :final running):
+        final wasRunning = _running[sessionId];
+        _running[sessionId] = running;
+        if (running || wasRunning != true || _resumed) return;
+        // 同一次失败已经发过提醒时，不再补一条“任务已结束”。
+        final lastError = _lastErrorNotifiedAt[sessionId];
+        if (lastError != null &&
+            DateTime.now().difference(lastError) < const Duration(seconds: 5)) {
+          return;
         }
-      }
-      return;
+        // 子代理的结束会由父会话的结束再报一次，单独提醒只会制造噪音。
+        if (_summary(sessionId)?.isSubagent == true) return;
+        _notify(NotificationKind.turnEnd, sessionId, '任务已结束');
+      default:
+        return;
     }
-    for (final request in next.approvals.values) {
-      if (_seenApprovals.add(request.eventId)) {
-        notifier.notify(
-          kind: NotificationKind.approval,
-          title: title,
-          body: '需要确认：${request.toolName}',
-        );
-      }
-    }
-    for (final request in next.questions.values) {
-      if (_seenQuestions.add(request.eventId)) {
-        final question = request.questions.isEmpty
-            ? '需要你的回答'
-            : request.questions.first.question;
-        notifier.notify(
-          kind: NotificationKind.question,
-          title: title,
-          body: '需要回答：$question',
-        );
-      }
-    }
-    for (final item in next.items.whereType<NoticeChatItem>()) {
-      final seq = item.seq;
-      if (item.kind == 'error' && seq > _lastErrorSeq) {
-        _lastErrorSeq = seq;
-        notifier.notify(
-          kind: NotificationKind.error,
-          title: title,
-          body: item.text,
-        );
-      }
-    }
+  }
+
+  SessionSummary? _summary(String sessionId) =>
+      ref.read(sessionsProvider).value?.byId(sessionId);
+
+  void _notify(NotificationKind kind, String sessionId, String body) {
+    final summary = _summary(sessionId);
+    final rawTitle = summary?.title?.trim();
+    final title = rawTitle == null || rawTitle.isEmpty ? 'DSH 远程' : rawTitle;
+    final displayTitle = summary?.isSubagent == true ? '子代理 · $title' : title;
+    unawaited(
+      ref
+          .read(notificationsProvider.notifier)
+          .notify(
+            kind: kind,
+            title: displayTitle,
+            body: body,
+            sessionId: sessionId,
+          ),
+    );
   }
 
   @override

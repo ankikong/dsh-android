@@ -124,3 +124,14 @@ final connectionProvider =
     AsyncNotifierProvider<ConnectionController, RemoteConnection?>(
       ConnectionController.new,
     );
+
+/// 所有会话共享的 Host `$events` 流；未连接时是空流。
+///
+/// 后台提醒不依赖某个页面打开会话的转录，直接从这里收全 Host 的
+/// `api-session/status`、审批/提问 waterfall 和错误通知。
+final hostEventsProvider = Provider<Stream<HostEvent>>((ref) {
+  final client = ref.watch(
+    connectionProvider.select((state) => state.value?.client),
+  );
+  return client?.hostEvents ?? Stream<HostEvent>.empty();
+});

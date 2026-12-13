@@ -57,7 +57,7 @@ lib/
     theme/                  移植的 dsh-Go 设计令牌（配色/字体/圆角/玻璃/动效）
     common/                 通用组件（背景/玻璃卡/格式/返回）
     hosts/                  欢迎页、主机表单、编辑页、连接错误页
-    shell/                  RootGate、HomeShell、会话抽屉/大屏侧栏、通知监听
+    shell/                  RootGate、HomeShell、会话抽屉/大屏侧栏、通知监听与点击跳转
     chat/                   ChatPage、条目折叠、消息行、Markdown、输入框、审批/提问、模型/模式、交付卡
     session/                会话操作弹层、工作区选择
     files/                  文件浏览、预览、下载/打开

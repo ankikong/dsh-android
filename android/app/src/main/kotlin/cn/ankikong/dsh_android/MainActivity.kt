@@ -20,39 +20,54 @@ import java.util.Locale
 class MainActivity : FlutterActivity() {
     private val channelName = "dsh/notifications"
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var notificationChannel: MethodChannel? = null
+    private var pendingOpenSession: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingOpenSession = intent?.getStringExtra(DshNotifications.EXTRA_SESSION_ID)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DshNotifications.prepareChannels(this)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
-                    "requestPermission" -> requestNotificationPermission(result)
-                    "openNotificationSettings" -> openNotificationSettings(result)
-                    "startKeepAlive" -> {
-                        val intent = Intent(this, KeepAliveService::class.java)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(intent)
-                        } else {
-                            startService(intent)
-                        }
-                        result.success(true)
+        val notifications =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        notificationChannel = notifications
+        notifications.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "areNotificationsEnabled" -> result.success(areNotificationsEnabled())
+                "requestPermission" -> requestNotificationPermission(result)
+                "openNotificationSettings" -> openNotificationSettings(result)
+                "startKeepAlive" -> {
+                    val intent = Intent(this, KeepAliveService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(intent)
+                    } else {
+                        startService(intent)
                     }
-                    "stopKeepAlive" -> {
-                        stopService(Intent(this, KeepAliveService::class.java))
-                        result.success(true)
-                    }
-                    "notify" -> {
-                        val id = call.argument<Int>("id") ?: 1
-                        val title = call.argument<String>("title") ?: "DSH 远程"
-                        val body = call.argument<String>("body") ?: ""
-                        DshNotifications.alert(this, id, title, body)
-                        result.success(true)
-                    }
-                    else -> result.notImplemented()
+                    result.success(true)
                 }
+                "stopKeepAlive" -> {
+                    stopService(Intent(this, KeepAliveService::class.java))
+                    result.success(true)
+                }
+                "notify" -> {
+                    val id = call.argument<Int>("id") ?: 1
+                    val title = call.argument<String>("title") ?: "DSH 远程"
+                    val body = call.argument<String>("body") ?: ""
+                    val sessionId = call.argument<String>("sessionId")
+                    DshNotifications.alert(this, id, title, body, sessionId)
+                    result.success(true)
+                }
+                "takePendingOpenSession" -> {
+                    val sessionId = pendingOpenSession
+                    pendingOpenSession = null
+                    result.success(sessionId)
+                }
+                else -> result.notImplemented()
             }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILES_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -62,6 +77,36 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val sessionId =
+            intent.getStringExtra(DshNotifications.EXTRA_SESSION_ID)
+                ?.takeIf { it.isNotEmpty() }
+                ?: return
+        // 预热/后台点通知时 Dart 侧通常已经注册好 handler，直接送过去；
+        // 若引擎刚重建，则留给 resumed 时 Dart 调 takePendingOpenSession 取。
+        pendingOpenSession = sessionId
+        notificationChannel?.invokeMethod(
+            "openSession",
+            sessionId,
+            object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    if (pendingOpenSession == sessionId) pendingOpenSession = null
+                }
+
+                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+
+                override fun notImplemented() {}
+            },
+        )
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        notificationChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /// 把缓存/下载目录里的文件通过 FileProvider 交给系统选择器，让其他应用打开。

@@ -212,6 +212,11 @@ client.mux.reconnect();                    // 清退 unauthorized，立即重连
 
 `$events` 的 `ready` 是 generation 的起点；ready 之前的请求不会丢，但**断线期间的一次性通知不会重放**，pending waterfall（审批/提问）会用原 `eventId` 重投（`src/mux.dart:24-28`、`356-413`）。
 
+后台通知（`lib/ui/shell/notification_watcher.dart`）直接订阅 `hostEventsProvider`
+（`client.hostEvents`），按 `sessionId` 从会话目录取标题；审批/提问 waterfall 重投时用
+`eventId` 去重。结束通知只用 `api-session/status` 的 `running→false` 轻量语义，不读会话
+转录，因此没有完成原因和用时。
+
 ### 1.5 `close`
 
 `DshClient.close()`（`src/session_api.dart:926-929`）：

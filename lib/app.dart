@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'state/settings.dart';
+import 'ui/shell/notification_tap_handler.dart';
 import 'ui/shell/root_gate.dart';
 import 'ui/theme/theme.dart';
 
@@ -42,7 +43,7 @@ class DshAndroidApp extends ConsumerWidget {
         value: dshSystemOverlay(Theme.of(context).brightness),
         child: child ?? const SizedBox.shrink(),
       ),
-      home: const RootGate(),
+      home: const NotificationTapHandler(child: RootGate()),
     );
   }
 }

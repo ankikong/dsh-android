@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:dsh_client/dsh_client.dart' show TurnTrace;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hosts.dart';
 
-const _channel = MethodChannel('dsh/notifications');
+const notificationsChannelName = 'dsh/notifications';
+const notificationsChannel = MethodChannel(notificationsChannelName);
 
 /// 会触发系统通知的事件类型；设置页按类型分别开关。
 enum NotificationKind { approval, question, error, turnEnd }
@@ -56,41 +56,6 @@ class NotificationSettings {
     errors: errors ?? this.errors,
     turnEnd: turnEnd ?? this.turnEnd,
   );
-}
-
-/// 跟踪会话中已经结束的轮次，判断是否出现了新的「正常完成」轮。
-///
-/// 首次快照只建立基线，不把历史完成轮当成新结束；一次快照里连续结束多轮时
-/// 取完成序号最大的那轮，避免漏掉或重复通知。
-class TurnCompletionTracker {
-  int? _lastEndSeq;
-  bool _initialized = false;
-
-  TurnTrace? update(List<TurnTrace> turns) {
-    TurnTrace? newest;
-    var maxEndSeq = _lastEndSeq;
-    for (final turn in turns) {
-      final endSeq = turn.endSeq;
-      if (endSeq == null) continue;
-      if (_lastEndSeq != null && endSeq <= _lastEndSeq!) continue;
-      if (maxEndSeq == null || endSeq > maxEndSeq) maxEndSeq = endSeq;
-      if (turn.endReason?.isCompleted != true) continue;
-      if (newest == null || endSeq > newest.endSeq!) newest = turn;
-    }
-    if (!_initialized) {
-      _initialized = true;
-      _lastEndSeq = maxEndSeq;
-      return null;
-    }
-    if (maxEndSeq == _lastEndSeq) return null;
-    _lastEndSeq = maxEndSeq;
-    return newest;
-  }
-
-  void reset() {
-    _initialized = false;
-    _lastEndSeq = null;
-  }
 }
 
 class NotificationController extends Notifier<NotificationSettings> {
@@ -180,9 +145,10 @@ class NotificationController extends Notifier<NotificationSettings> {
     required NotificationKind kind,
     required String title,
     required String body,
+    String? sessionId,
   }) async {
     if (!state.enabled || !state.allows(kind)) return;
-    await _post(title: title, body: body);
+    await _post(title: title, body: body, sessionId: sessionId);
   }
 
   /// 设置页的「发送测试提醒」；不经过分类判断，但仍要求总开关打开。
@@ -192,12 +158,17 @@ class NotificationController extends Notifier<NotificationSettings> {
     return true;
   }
 
-  Future<void> _post({required String title, required String body}) async {
+  Future<void> _post({
+    required String title,
+    required String body,
+    String? sessionId,
+  }) async {
     try {
-      await _channel.invokeMethod<void>('notify', {
+      await notificationsChannel.invokeMethod<void>('notify', {
         'id': DateTime.now().millisecondsSinceEpoch.remainder(100000),
         'title': title,
         'body': body,
+        'sessionId': ?sessionId,
       });
     } on MissingPluginException catch (_) {
       // Tests / unsupported platform.
@@ -209,7 +180,9 @@ class NotificationController extends Notifier<NotificationSettings> {
   /// 系统是否允许本应用发通知；查不到时按允许处理，避免误报提示条。
   Future<bool> checkPermission() async {
     try {
-      return await _channel.invokeMethod<bool>('areNotificationsEnabled') ??
+      return await notificationsChannel.invokeMethod<bool>(
+            'areNotificationsEnabled',
+          ) ??
           true;
     } on MissingPluginException catch (_) {
       return true;
@@ -221,7 +194,9 @@ class NotificationController extends Notifier<NotificationSettings> {
   /// 打开系统的本应用通知设置（选铃声/重要性）；页面自己负责失败提示。
   Future<bool> openSystemSettings() async {
     try {
-      return await _channel.invokeMethod<bool>('openNotificationSettings') ??
+      return await notificationsChannel.invokeMethod<bool>(
+            'openNotificationSettings',
+          ) ??
           false;
     } on MissingPluginException catch (_) {
       return false;
@@ -232,7 +207,10 @@ class NotificationController extends Notifier<NotificationSettings> {
 
   Future<bool> _requestPermission() async {
     try {
-      return await _channel.invokeMethod<bool>('requestPermission') ?? false;
+      return await notificationsChannel.invokeMethod<bool>(
+            'requestPermission',
+          ) ??
+          false;
     } on MissingPluginException catch (_) {
       return false;
     } catch (_) {
@@ -242,7 +220,7 @@ class NotificationController extends Notifier<NotificationSettings> {
 
   Future<void> _invoke(String method) async {
     try {
-      await _channel.invokeMethod<void>(method);
+      await notificationsChannel.invokeMethod<void>(method);
     } catch (_) {
       // Notification service unavailable: keep the setting, no crash.
     }

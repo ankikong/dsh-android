@@ -1,6 +1,5 @@
 import 'package:dsh_android/state/hosts.dart';
 import 'package:dsh_android/state/notifications.dart';
-import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,10 +144,16 @@ void main() {
     calls.clear();
     await container
         .read(notificationsProvider.notifier)
-        .notify(kind: NotificationKind.approval, title: '标题', body: '正文');
+        .notify(
+          kind: NotificationKind.approval,
+          title: '标题',
+          body: '正文',
+          sessionId: 's1',
+        );
     final args = notifyArgs();
     expect(args['title'], '标题');
     expect(args['body'], '正文');
+    expect(args['sessionId'], 's1');
   });
 
   test('授予权限后总开关打开并持久化', () async {
@@ -236,54 +241,5 @@ void main() {
       isFalse,
     );
     expect(callsTo('notify'), isEmpty);
-  });
-
-  group('任务结束跟踪', () {
-    TurnTrace ended(int endSeq, String reason) => TurnTrace(
-      turn: endSeq,
-      startSeq: endSeq - 1,
-      start: DateTime(2026, 12, 11, 10),
-      spans: const [],
-      endSeq: endSeq,
-      end: DateTime(2026, 12, 11, 10, 0, 5),
-      endReason: TurnEndReason(reason),
-    );
-
-    test('首次快照只建基线，不把历史完成轮当成新结束', () {
-      final tracker = TurnCompletionTracker();
-      expect(tracker.update([ended(9, 'completed')]), isNull);
-      expect(tracker.update([ended(9, 'completed')]), isNull);
-    });
-
-    test('新的正常完成轮返回该轮，后续快照不重复', () {
-      final tracker = TurnCompletionTracker();
-      tracker.update([ended(5, 'completed')]);
-      final turns = [ended(5, 'completed'), ended(9, 'completed')];
-      expect(tracker.update(turns)?.endSeq, 9);
-      expect(tracker.update(turns), isNull);
-    });
-
-    test('非 completed 的结束不提醒，但推进基线', () {
-      final tracker = TurnCompletionTracker();
-      tracker.update([ended(5, 'completed')]);
-      final aborted = [ended(5, 'completed'), ended(9, 'aborted')];
-      expect(tracker.update(aborted), isNull);
-      expect(tracker.update([...aborted, ended(11, 'completed')])?.endSeq, 11);
-    });
-
-    test('一次快照里连续完成多轮只报最新一轮', () {
-      final tracker = TurnCompletionTracker();
-      tracker.update(const []);
-      final turns = [ended(5, 'completed'), ended(9, 'completed')];
-      expect(tracker.update(turns)?.endSeq, 9);
-      expect(tracker.update(turns), isNull);
-    });
-
-    test('reset 后按新会话重新建基线', () {
-      final tracker = TurnCompletionTracker();
-      tracker.update([ended(5, 'completed')]);
-      tracker.reset();
-      expect(tracker.update([ended(9, 'completed')]), isNull);
-    });
   });
 }

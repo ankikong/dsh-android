@@ -369,16 +369,16 @@ provider key。
 
 未复测：再次授权后旧 snackbar 收掉（安装包为修复前；该行为由 `test/ui/notifications_page_test.dart` 覆盖）。
 
-### 2026-12-12，任务结束提醒（状态层 + watcher；真机待补）
+### 2026-12-12，全局后台通知 + 通知点击跳转（双机真机回归待补）
 
 | 项 | 证据/操作 | 结论 |
 |---|---|---|
-| 状态层 | `flutter test test/state/notifications_test.dart` | 18 项：默认/迁移含「任务结束」、四个分类持久化、`turnEnd` 开关门控、测试提醒；`TurnCompletionTracker` 5 项（首次只建基线、只认新的 completed、aborted 不算、一次快照多轮取最新、reset） |
-| watcher | `flutter test test/ui/notification_watcher_test.dart` | 3 项：后台新完成轮发通知（标题/正文含用时）；前台完成不打扰，后台旧轮不重复；aborted 不通知 |
-| 全量 | `flutter analyze`、`flutter test` | No issues；208 项通过 |
-| 真机 | Redmi Note 5，空白会话发长句和 `OK` | 两次 `POST /api/session/prompt` 均 10 秒超时，没跑完一轮，因此没有结束通知可验；验证用的通知/保活开关已恢复关闭，屏幕超时已恢复 |
-
-未跑：真实 Host 上一轮完成后台通知（等 Host 网络恢复，或另起临时 mock Host 再验；本轮不改用户现有会话）。
+| 状态层 | `flutter test test/state/notifications_test.dart` | 13 项：默认/迁移含「任务结束」、四个分类持久化、`turnEnd` 开关门控、测试提醒（`TurnCompletionTracker` 已随全局通知移除） |
+| watcher | `flutter test test/ui/notification_watcher_test.dart` | 8 项：其它会话审批/提问/失败提醒、前台静默、审批 `eventId` 去重、`running→false` 结束、无基线不报、子代理结束不单独报、失败后结束不重复 |
+| 点击跳转 | `flutter test test/ui/notification_tap_handler_test.dart` | 3 项：冷启动取 pending 会话、运行中收 `openSession`、跳转前回到根路由 |
+| 全量 | `flutter analyze`、`flutter test` | No issues；227 项通过 |
+| 真机（Intent） | debug 包，`am start --es cn.ankikong.dsh_android.SESSION_ID <id>` 冷启动/热启动 | `SharedPreferences` 的 `session.selection` 从会话 A 切到目标会话 B，再切回 A；冷启动和 `onNewIntent` 两条路径均生效 |
+| 真机（真实通知） | 用户双机测试旧包 | 旧包只有当前打开会话有通知；新包待双机回归：切到其它会话后，由 Host 产生审批/提问/失败/结束，并点通知跳到对应会话 |
 
 ### 2026-12-12，运行中插话排序（轮内切片）
 
