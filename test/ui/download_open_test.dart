@@ -5,7 +5,11 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _channel = MethodChannel('dsh/files');
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('临时文件名', () {
     test('只保留最后一段并去掉控制字符', () {
       expect(tempFileName('a.pdf'), 'a.pdf');
@@ -77,6 +81,89 @@ void main() {
       expect(
         openWithErrorText(const FileSystemException('disk full')),
         '写入临时文件失败，检查存储空间后重试。',
+      );
+    });
+  });
+
+  group('保存到其他目录', () {
+    late List<MethodCall> calls;
+    late bool saved;
+
+    setUp(() {
+      calls = [];
+      saved = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, (call) async {
+            calls.add(call);
+            return saved;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null);
+    });
+
+    test('把缓存路径和文件名交给原生保存', () async {
+      final result = await saveFileToDirectory(
+        file: File('/tmp/open/a.bin'),
+        name: 'a.bin',
+      );
+
+      expect(result, isTrue);
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'saveFile');
+      expect(calls.single.arguments, {
+        'path': '/tmp/open/a.bin',
+        'name': 'a.bin',
+      });
+    });
+
+    test('用户在系统界面取消时返回 false', () async {
+      saved = false;
+
+      final result = await saveFileToDirectory(
+        file: File('/tmp/open/a.bin'),
+        name: 'a.bin',
+      );
+
+      expect(result, isFalse);
+    });
+  });
+
+  group('保存错误文案', () {
+    test('没有可用的保存界面', () {
+      expect(
+        saveFileErrorText(PlatformException(code: 'no-save')),
+        '手机上没有可用的保存界面。',
+      );
+    });
+
+    test('写入所选位置失败', () {
+      expect(
+        saveFileErrorText(PlatformException(code: 'save-failed')),
+        '写入所选位置失败，检查存储空间后重试。',
+      );
+    });
+
+    test('上一次保存还没结束', () {
+      expect(
+        saveFileErrorText(PlatformException(code: 'busy')),
+        '上一次保存还没结束，请稍候再试。',
+      );
+    });
+
+    test('临时文件不存在', () {
+      expect(
+        saveFileErrorText(PlatformException(code: 'not-found')),
+        '临时文件已不存在，请重试。',
+      );
+    });
+
+    test('平台不支持保存', () {
+      expect(
+        saveFileErrorText(MissingPluginException()),
+        '当前平台不支持保存文件。',
       );
     });
   });

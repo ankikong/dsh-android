@@ -1,6 +1,7 @@
 package cn.ankikong.dsh_android
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -15,6 +16,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
@@ -22,6 +24,8 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var notificationChannel: MethodChannel? = null
     private var pendingOpenSession: String? = null
+    private var pendingSavePath: String? = null
+    private var pendingSaveResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +76,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "openFile" -> openFile(call.argument("path"), result)
+                    "saveFile" ->
+                        saveFile(call.argument("path"), call.argument("name"), result)
                     "canInstallPackages" -> result.success(canRequestPackageInstalls())
                     "openInstallSettings" -> openInstallSettings(result)
                     else -> result.notImplemented()
@@ -106,6 +112,8 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         notificationChannel = null
+        pendingSavePath = null
+        pendingSaveResult = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -121,19 +129,12 @@ class MainActivity : FlutterActivity() {
             result.error("not-found", "临时文件不存在，请重新下载", null)
             return
         }
-        val extension = file.extension.lowercase(Locale.ROOT)
-        val isPackage = extension == "apk"
+        val isPackage = file.extension.lowercase(Locale.ROOT) == "apk"
         if (isPackage && !canRequestPackageInstalls()) {
             result.error("install-permission", "请先允许本应用安装未知应用", null)
             return
         }
-        val mime = if (isPackage) {
-            "application/vnd.android.package-archive"
-        } else {
-            MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(extension)
-                ?: "application/octet-stream"
-        }
+        val mime = mimeTypeFor(file)
         try {
             val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -154,6 +155,96 @@ class MainActivity : FlutterActivity() {
         } catch (e: SecurityException) {
             result.error("denied", "系统拒绝了文件访问权限", null)
         }
+    }
+
+    /// 打开系统「另存为」界面，把缓存文件复制到用户选的目录/文件名。
+    ///
+    /// 走 Storage Access Framework，不需要存储权限；返回 true 表示已保存，
+    /// false 表示用户取消。
+    private fun saveFile(path: String?, name: String?, result: MethodChannel.Result) {
+        if (path.isNullOrEmpty()) {
+            result.error("bad-path", "缺少临时文件路径", null)
+            return
+        }
+        val root = File(cacheDir, "open").canonicalFile
+        val file = File(path).canonicalFile
+        if (!file.path.startsWith(root.path + File.separator) || !file.isFile) {
+            result.error("not-found", "临时文件不存在，请重新下载", null)
+            return
+        }
+        if (pendingSaveResult != null) {
+            result.error("busy", "上一次保存还没结束", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeTypeFor(file)
+            putExtra(Intent.EXTRA_TITLE, safeFileName(name, file.name))
+        }
+        pendingSavePath = file.path
+        pendingSaveResult = result
+        try {
+            startActivityForResult(intent, SAVE_FILE_REQUEST)
+        } catch (e: ActivityNotFoundException) {
+            pendingSavePath = null
+            pendingSaveResult = null
+            result.error("no-save", "没有可用的文件保存界面", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != SAVE_FILE_REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = pendingSaveResult
+        val source = pendingSavePath
+        pendingSaveResult = null
+        pendingSavePath = null
+        if (result == null) return
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null || source == null) {
+            result.success(false)
+            return
+        }
+        // 几十 MB 的文件不能压在主线程；拷完再回主线程回复 Dart。
+        Thread {
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    File(source).inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IOException("无法打开目标文件")
+                runOnUiThread { result.success(true) }
+            } catch (e: SecurityException) {
+                runOnUiThread {
+                    result.error("denied", "系统拒绝了文件访问权限", null)
+                }
+            } catch (e: IOException) {
+                runOnUiThread {
+                    result.error("save-failed", "写入所选位置失败", null)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("save-failed", "保存文件失败", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun mimeTypeFor(file: File): String {
+        val extension = file.extension.lowercase(Locale.ROOT)
+        if (extension == "apk") return "application/vnd.android.package-archive"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+    }
+
+    /// 系统「另存为」的默认文件名：只留最后一段，去掉控制字符。
+    private fun safeFileName(name: String?, fallback: String): String {
+        val base = (name?.takeIf { it.isNotBlank() } ?: fallback)
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .replace(Regex("[\\x00-\\x1f]"), "_")
+        return if (base.isEmpty() || base == "." || base == "..") "download" else base
     }
 
     /// Android 8+ 的「安装未知应用」是每个应用单独的应用操作，不是一次性授权。
@@ -234,5 +325,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val FILES_CHANNEL = "dsh/files"
         private const val PERMISSION_REQUEST = 4102
+        private const val SAVE_FILE_REQUEST = 4103
     }
 }

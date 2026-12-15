@@ -173,6 +173,21 @@ String _stableKey(String value) {
 Future<void> openWithSystem(File file) =>
     _channel.invokeMethod<void>('openFile', {'path': file.path});
 
+/// 保存到用户选择的其他目录：原生侧弹系统「另存为」界面，复制缓存文件。
+///
+/// 走 Storage Access Framework（`ACTION_CREATE_DOCUMENT`），不需要存储权限；
+/// 用户可以改目录和文件名。返回 false 表示用户取消。
+Future<bool> saveFileToDirectory({
+  required File file,
+  required String name,
+}) async {
+  final saved = await _channel.invokeMethod<bool>('saveFile', {
+    'path': file.path,
+    'name': name,
+  });
+  return saved ?? false;
+}
+
 /// 文件名是不是 APK（安装前要先检查「安装未知应用」）。
 bool isApkName(String name) => name.toLowerCase().endsWith('.apk');
 
@@ -211,6 +226,29 @@ String openWithErrorText(Object error) {
       'bad-path' => '临时文件路径无效，请重试。',
       'denied' => '系统拒绝了文件访问权限，请重试。',
       _ => '打开失败：${error.message ?? error.code}',
+    };
+  }
+  if (error is MissingPlatformDirectoryException) {
+    return '无法访问临时目录，检查存储空间后重试。';
+  }
+  if (error is FileSystemException) {
+    return '写入临时文件失败，检查存储空间后重试。';
+  }
+  return fileDownloadErrorText(error);
+}
+
+/// 保存到其他目录失败时给用户看的中文说明。
+String saveFileErrorText(Object error) {
+  if (error is MissingPluginException) return '当前平台不支持保存文件。';
+  if (error is PlatformException) {
+    return switch (error.code) {
+      'no-save' => '手机上没有可用的保存界面。',
+      'not-found' => '临时文件已不存在，请重试。',
+      'bad-path' => '临时文件路径无效，请重试。',
+      'denied' => '系统拒绝了文件访问权限，请重试。',
+      'save-failed' => '写入所选位置失败，检查存储空间后重试。',
+      'busy' => '上一次保存还没结束，请稍候再试。',
+      _ => '保存失败：${error.message ?? error.code}',
     };
   }
   if (error is MissingPlatformDirectoryException) {

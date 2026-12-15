@@ -59,6 +59,7 @@ void main() {
     );
 
     expect(find.text('下载并安装'), findsOneWidget);
+    expect(find.text('保存到其他目录'), findsOneWidget);
     await tester.tap(find.text('下载并安装'));
     await tester.pumpAndSettle();
 
@@ -111,10 +112,32 @@ void main() {
     );
 
     expect(find.text('用其他应用打开'), findsOneWidget);
+    expect(find.text('保存到其他目录'), findsOneWidget);
     await tester.tap(find.text('用其他应用打开'));
     await tester.pumpAndSettle();
 
     expect(calls, isNot(contains('canInstallPackages')));
     expect(find.text('未连接主机，连接后再试。'), findsOneWidget);
+  });
+
+  testWidgets('保存到其他目录未连接主机时提示连接，不调原生保存', (tester) async {
+    mockChannel(canInstall: false);
+    await tester.pumpWidget(
+      wrap(
+        const BinaryPreview(
+          sessionId: 's1',
+          path: '/workspace/build/archive.zip',
+          name: 'archive.zip',
+          note: null,
+          version: 'v1',
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('保存到其他目录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未连接主机，连接后再试。'), findsOneWidget);
+    expect(calls, isNot(contains('saveFile')));
   });
 }

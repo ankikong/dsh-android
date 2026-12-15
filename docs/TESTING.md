@@ -220,6 +220,24 @@ dart run tool/interaction_probe.dart "dsh web: http://127.0.0.1:PORT/?token=..."
 
 未跑：真机系统选择器（Redmi Note 5 处于锁屏，无法解锁；debug 包也没有已配对 Host）。
 
+### 2026-12-14，二进制文件保存到其他目录（Redmi Note 5，Android 11）
+
+不能预览的文件在「用其他应用打开」之外新增「保存到其他目录」：点开后先按 Host version
+缓存下载（缓存命中不重复下载），再通过 `dsh/files` 的 `saveFile` 调 `ACTION_CREATE_DOCUMENT`
+弹系统「另存为」；原生从缓存复制到用户选的 URI，返回 true（已保存）/ false（取消）。
+走 Storage Access Framework，不需要存储权限。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 通道/错误文案 | `flutter test test/ui/download_open_test.dart` | 16 项通过：saveFile 参数、取消返回 false、no-save / save-failed / busy / not-found / 平台不支持 |
+| Widget | `flutter test test/ui/binary_preview_test.dart test/ui/file_preview_test.dart` | 二进制预览同时显示两个按钮；保存未连接时提示且不调 saveFile；文本预览不显示 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 243 项通过 |
+| 构建/安装 | `tool/build_apk.sh --debug --arm64` + `adb install -r` | 构建成功，覆盖安装成功，原有主机配置保留 |
+| 真机保存 | 工作区 `assets/fonts/DshIcons.ttf`（54,496 B） | 点保存显示「下载中…」→ 系统「另存为」预填 `DshIcons.ttf` → 保存后 App 提示「已保存到所选目录。」；`sha256sum` 与源文件一致 |
+| 真机取消 | 同上，系统「另存为」按返回 | 回到预览页，无错误提示，按钮恢复可用 |
+| 回归 | 同上，点「用其他应用打开」（缓存命中） | 直接弹系统选择器，不重复下载 |
+
 ### 2026-12-09，交付文件卡（`present`）
 
 `present` 工具成功后 Host 追加 durable `deliverables/presented`；App 用 `presentedByTurn`

@@ -35,6 +35,7 @@ void main() {
 
     expect(find.text('二进制文件，共 4 字节，暂不支持预览。'), findsOneWidget);
     expect(find.text('用其他应用打开'), findsOneWidget);
+    expect(find.text('保存到其他目录'), findsOneWidget);
     expect(find.byIcon(AppIcons.openExternal), findsOneWidget);
   });
 
@@ -44,5 +45,6 @@ void main() {
 
     expect(find.text('hello'), findsOneWidget);
     expect(find.text('用其他应用打开'), findsNothing);
+    expect(find.text('保存到其他目录'), findsNothing);
   });
 }

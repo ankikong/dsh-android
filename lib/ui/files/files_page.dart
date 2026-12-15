@@ -407,17 +407,34 @@ class BinaryPreview extends ConsumerStatefulWidget {
   ConsumerState<BinaryPreview> createState() => _BinaryPreviewState();
 }
 
+enum _BinaryAction { open, save }
+
 class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
-  bool _busy = false;
-  bool _opening = false;
+  _BinaryAction? _running;
+
+  /// 下载完成、正等系统界面接手（打开或另存）。
+  bool _handingOff = false;
   int _received = 0;
   int? _total;
 
+  bool get _busy => _running != null;
+
   bool get _isApk => isApkName(widget.name) || isApkName(widget.path);
 
-  String get _buttonLabel {
-    if (!_busy) return _isApk ? '下载并安装' : '用其他应用打开';
-    if (_opening) return _isApk ? '正在打开安装器…' : '正在打开…';
+  String get _openButtonLabel {
+    if (_running != _BinaryAction.open) {
+      return _isApk ? '下载并安装' : '用其他应用打开';
+    }
+    if (_handingOff) return _isApk ? '正在打开安装器…' : '正在打开…';
+    return _progressLabel;
+  }
+
+  String get _saveButtonLabel {
+    if (_running != _BinaryAction.save) return '保存到其他目录';
+    return _handingOff ? '正在保存…' : _progressLabel;
+  }
+
+  String get _progressLabel {
     final total = _total;
     if (total != null && total > 0) {
       final percent = (_received * 100 / total)
@@ -439,6 +456,16 @@ class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
         return;
       }
     }
+    await _downloadThen(_BinaryAction.open);
+  }
+
+  Future<void> _saveToDirectory() async {
+    if (_busy) return;
+    await _downloadThen(_BinaryAction.save);
+  }
+
+  /// 下载到缓存后交给系统：打开走选择器/安装器，保存走「另存为」。
+  Future<void> _downloadThen(_BinaryAction action) async {
     final client = ref.read(connectionProvider).value?.client;
     if (client == null) {
       _showMessage('未连接主机，连接后再试。');
@@ -446,8 +473,8 @@ class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
     }
 
     setState(() {
-      _busy = true;
-      _opening = false;
+      _running = action;
+      _handingOff = false;
       _received = 0;
       _total = null;
     });
@@ -468,20 +495,32 @@ class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
         },
       );
       if (!mounted) return;
-      setState(() => _opening = true);
-      await openWithSystem(file);
+      setState(() => _handingOff = true);
+      if (action == _BinaryAction.open) {
+        await openWithSystem(file);
+      } else {
+        final saved = await saveFileToDirectory(file: file, name: widget.name);
+        if (!mounted) return;
+        if (saved) _showMessage('已保存到所选目录。');
+      }
     } catch (e) {
       if (!mounted) return;
-      if (e is PlatformException && e.code == 'install-permission') {
+      if (action == _BinaryAction.open &&
+          e is PlatformException &&
+          e.code == 'install-permission') {
         await _askInstallPermission();
       } else {
-        _showMessage(openWithErrorText(e));
+        _showMessage(
+          action == _BinaryAction.open
+              ? openWithErrorText(e)
+              : saveFileErrorText(e),
+        );
       }
     } finally {
       if (mounted) {
         setState(() {
-          _busy = false;
-          _opening = false;
+          _running = null;
+          _handingOff = false;
         });
       }
     }
@@ -526,6 +565,15 @@ class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Widget _spinner(DshColors colors) => SizedBox(
+    width: 16,
+    height: 16,
+    child: CircularProgressIndicator(
+      strokeWidth: 2,
+      color: colors.textTertiary,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = DshColors.of(context);
@@ -539,24 +587,31 @@ class _BinaryPreviewState extends ConsumerState<BinaryPreview> {
             Icon(AppIcons.document, size: 32, color: colors.textTertiary),
             const SizedBox(height: 12),
             Text(
-              widget.note ?? '二进制文件，暂不支持预览，可下载后用其他应用打开。',
+              widget.note ?? '二进制文件，暂不支持预览，可下载后用其他应用打开，或保存到其他目录。',
               style: text.bodySmall?.copyWith(color: colors.textTertiary),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _busy ? null : _openWithSystem,
-              icon: _busy
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.textTertiary,
-                      ),
-                    )
-                  : const Icon(AppIcons.openExternal, size: 18),
-              label: Text(_buttonLabel),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : _openWithSystem,
+                  icon: _running == _BinaryAction.open
+                      ? _spinner(colors)
+                      : const Icon(AppIcons.openExternal, size: 18),
+                  label: Text(_openButtonLabel),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _saveToDirectory,
+                  icon: _running == _BinaryAction.save
+                      ? _spinner(colors)
+                      : const Icon(AppIcons.save, size: 18),
+                  label: Text(_saveButtonLabel),
+                ),
+              ],
             ),
           ],
         ),

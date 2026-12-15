@@ -176,7 +176,7 @@ final filePreviewProvider = FutureProvider.autoDispose
           return FilePreview(
             data: window.data,
             note:
-                '二进制文件，共 ${window.bytes ?? window.data.length} 字节，暂不支持预览，可下载后用其他应用打开。',
+                '二进制文件，共 ${window.bytes ?? window.data.length} 字节，暂不支持预览，可下载后用其他应用打开，或保存到其他目录。',
             absolutePath: window.absolutePath,
             size: window.bytes,
             version: window.version,
