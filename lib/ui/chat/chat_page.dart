@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/chat.dart';
 import '../../state/agent_presets.dart';
 import '../../state/models.dart';
+import '../../state/server_settings.dart';
 import '../../state/sessions.dart';
 import '../common/format.dart';
 import '../files/files_page.dart';
@@ -623,6 +624,7 @@ class _ComposerHost extends ConsumerWidget {
       sessionPreset: sessionMeta.preset ?? state.agentPreset,
       presets: presets,
     );
+    final defaultMode = ref.watch(serverBusyEnterProvider);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
@@ -635,6 +637,7 @@ class _ComposerHost extends ConsumerWidget {
           permissionPreset: state.permissionPreset,
           agentPreset: agentPreset,
           agentPresetLocked: sessionMeta.blank == false,
+          defaultMode: defaultMode,
         ),
       ),
     );

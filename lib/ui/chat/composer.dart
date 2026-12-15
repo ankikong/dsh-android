@@ -30,6 +30,7 @@ class Composer extends ConsumerStatefulWidget {
     required this.permissionPreset,
     required this.agentPreset,
     required this.agentPresetLocked,
+    required this.defaultMode,
   });
 
   final String sessionId;
@@ -40,6 +41,7 @@ class Composer extends ConsumerStatefulWidget {
   final String? permissionPreset;
   final String? agentPreset;
   final bool agentPresetLocked;
+  final PromptMode defaultMode;
 
   @override
   ConsumerState<Composer> createState() => _ComposerState();
@@ -52,7 +54,8 @@ class _ComposerState extends ConsumerState<Composer> {
   bool _uploading = false;
   bool _forceExpanded = false;
   bool _keyboardVisible = false;
-  PromptMode _mode = PromptMode.queue;
+  late PromptMode _mode;
+  bool _modePicked = false;
   Timer? _draftTimer;
   late final String? _draftHostId;
 
@@ -61,6 +64,7 @@ class _ComposerState extends ConsumerState<Composer> {
   @override
   void initState() {
     super.initState();
+    _mode = widget.defaultMode;
     _draftHostId = ref.read(activeHostProvider)?.id;
     final hostId = _hostId;
     if (hostId != null) {
@@ -116,9 +120,16 @@ class _ComposerState extends ConsumerState<Composer> {
   @override
   void didUpdateWidget(covariant Composer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 一轮结束后回到排队：上一轮选的「插话」只对进行中的那轮有效。
-    if (!widget.running && _mode != PromptMode.queue) {
-      _mode = PromptMode.queue;
+    if (!widget.running) {
+      // 一轮结束后回到 Host 默认发送方式：用户本轮手动的切换只对这一轮有效。
+      _modePicked = false;
+      _mode = widget.defaultMode;
+      return;
+    }
+    // 运行中 Host 改了默认方式（例如在 DSH Web 设置里）时，未手动切换就跟随；
+    // 手动切过则保留到本轮结束。
+    if (!_modePicked && oldWidget.defaultMode != widget.defaultMode) {
+      _mode = widget.defaultMode;
     }
   }
 
@@ -530,11 +541,12 @@ class _ComposerState extends ConsumerState<Composer> {
                             if (widget.running)
                               InkWell(
                                 borderRadius: BorderRadius.circular(999),
-                                onTap: () => setState(
-                                  () => _mode = _mode == PromptMode.queue
+                                onTap: () => setState(() {
+                                  _mode = _mode == PromptMode.queue
                                       ? PromptMode.steer
-                                      : PromptMode.queue,
-                                ),
+                                      : PromptMode.queue;
+                                  _modePicked = true;
+                                }),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 4,

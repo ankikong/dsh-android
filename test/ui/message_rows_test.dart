@@ -165,6 +165,7 @@ void main() {
           permissionPreset: null,
           agentPreset: null,
           agentPresetLocked: false,
+          defaultMode: PromptMode.queue,
         ),
       ),
     );

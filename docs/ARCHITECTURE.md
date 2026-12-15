@@ -47,6 +47,7 @@ lib/
     terminal.dart           PTY attach、快照/输出帧、xterm 模型
     models.dart             模型目录（含 models/catalog 404 回退）
     agent_presets.dart      Agent 预设（模式）与内置中文名
+    server_settings.dart    Host 默认发送方式（`ui-conversation.busyEnter`）
     commands.dart           斜杠命令目录
     drafts.dart             按「主机 + 会话」保存草稿
     attachments.dart        工具结果里的 durable 图片
@@ -185,9 +186,11 @@ StreamSubscription<DshEvent> sub;
      → Host 的 user/message 到达后由 transcript 去重/替换
 ```
 
-- 主键语义：输入为空时是停止；一旦有文字/附件就变回发送，`mode` 取输入条「排队 / 插话」胶囊
-  （默认 `PromptMode.queue`，切 `steer`；一轮结束自动回排队）。空闲发送强制 `queue`，因为
-  `steer` 只对运行中的 turn 有定义。
+- 主键语义：输入为空时是停止；一旦有文字/附件就变回发送，`mode` 取输入条「排队 / 插话」胶囊。
+  默认方式来自 Host 设置 `ui-conversation.busyEnter`（`lib/state/server_settings.dart` 调
+  `settings/describe`；连接、重连和 `settings/document-updated` 时重读，读不到回退
+  `PromptMode.queue`）。用户手动切换只对当前一轮有效，一轮结束回到 Host 默认。空闲发送强制
+  `queue`，因为 `steer` 只对运行中的 turn 有定义。
 - 停止：`client.cancel(sessionId)`，以 `turn/end(aborted)` 为准。
 - 草稿：按 `hostId/sessionId` 存 prefs；切换会话恢复。
 

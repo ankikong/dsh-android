@@ -466,6 +466,7 @@ final result = await client.createWorkspace('/srv/project');
 | `SessionStatusEvent` | `sessionId`, `running` | 运行状态 |
 | `SessionActivityEvent` | `sessionId`, `updatedAt` | 最近活动时间 |
 | `SessionErrorEvent` | `sessionId`, `message` | toast/banner |
+| `SettingsUpdatedEvent` | `namespace`, `revision` | Host 设置文档变化；按 `namespace` 重读对应设置 |
 
 解析见 `src/models.dart:2029-2058`。这些事件不包含“归档”信息；归档仍然走 `watchWorkspaces()`。
 
@@ -834,7 +835,7 @@ UI 的停止按钮应：
 | `queue` | `'queue'` | 等下一轮 turn；进入 Agent inbox 的 `next-turn`。 |
 | `steer` | `'steer'` | 注入当前运行 turn 的下一个 step；进入 `next-step`。 |
 
-运行中默认 `queue`；用户显式“插话”时 `steer`。如果 prompt 刚被接受、还没写入 `user/message`，它会出现在 `ChatTranscript.inbox`：
+运行中默认方式由 Host 设置 `ui-conversation.busyEnter` 决定（见 §4.5），用户显式切换输入条胶囊时覆盖当前一轮。如果 prompt 刚被接受、还没写入 `user/message`，它会出现在 `ChatTranscript.inbox`：
 
 - `next-step` → `QueuedPrompt.steering == true`；
 - `next-turn` → `steering == false`。
@@ -850,6 +851,26 @@ await client.updateQueue(sessionId, itemId, steer: true);
 `itemId` 用 `QueuedPrompt.id`（即 `Message.id`，`src/transcript.dart:806-821`）。动作 wire：`{'kind':'edit'}` / `{'kind':'remove'}` / `{'kind':'steer'}`。
 
 **未确认**：空闲时 `steer` 是否等同 `queue`，源码只描述“running turn's next step”，没有明确 idle 行为；UI 最好只在 `running` 时提供 steer。
+
+### 4.5 Host 默认发送方式（`ui-conversation.busyEnter`）
+
+DSH Web「设置 → 忙碌时的发送行为」保存在 Host 的设置命名空间 `ui-conversation`，字段
+`busyEnter`（`queue` / `steer`，schema 默认 `queue`）。`settings/describe` 里该命名空间的
+`value.busyEnter` 是生效值（schema 默认 + Host 组合层 + 用户覆盖层），`user` 是用户覆盖层。
+dsh_client 已封装：
+
+```dart
+final section = await client.settingsSection('ui-conversation');
+final mode = section?.value['busyEnter'] == 'steer'
+    ? PromptMode.steer
+    : PromptMode.queue;
+```
+
+- 读取：`settings/describe`（`src/features_api.dart:631-641`）；旧 Host 没有该命名空间或
+  `settings/describe` 时返回 `null`/抛错，调用方回退 `queue`。
+- 刷新：连接/重连、以及 `hostEvents` 的 `SettingsUpdatedEvent(namespace: 'ui-conversation')`
+  时重读（`lib/state/server_settings.dart`）。
+- App 只读不写：输入条胶囊切换只对当前一轮生效，不回写 Host 的默认设置。
 
 ---
 

@@ -62,6 +62,24 @@ flutter doctor
 
 ## 6. 执行记录
 
+### 2026-12-15，运行中默认发送方式跟随 Host（临时 Host 0.2.3-alpha.4）
+
+DSH Web 的「繁忙时的发送行为」对应 Host 设置 `ui-conversation.busyEnter`。App 读
+`settings/describe` 的该命名空间；连接、重连和 `settings/document-updated` 时刷新。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 解析单测 | `flutter test test/state/server_settings_test.dart` | 1 项通过：`steer` → 插话，`queue`/缺失/空串/未知值 → 排队 |
+| 输入条 widget | `flutter test test/ui/composer_test.dart` | 9 项通过：新增 Host 默认插话、一轮结束回到 Host 默认、运行中 Host 改默认时未手切跟随/手切保留本轮 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 247 项通过 |
+| 协议（默认） | 临时 `dsh web` 0.2.3-alpha.4（`DSH_HOME=/tmp/dsh-settings-home`）+ `dart run tool/probe.dart "dsh web: http://127.0.0.1:PORT/?token=…"` | `busyEnter: queue` |
+| 协议（改配置） | 临时脚本 `settingsSection` / `setSetting('ui-conversation', ['busyEnter'], 'steer')`，再跑 `tool/probe.dart` | `busyEnter: steer`；`hostEvents` 收到 `SettingsUpdatedEvent(ns=ui-conversation, rev=1)`，改回 `queue` 后再收到 `rev=2` |
+| 模拟器端到端 | redroid14 x86_64 + 临时 Host 0.2.3-alpha.4（`busyEnter=steer`）+ mock provider；`adb reverse tcp:17901` 配对后打开会话，API 发 `slow stream please` 触发运行中 | 输入框输入文字展开后显示「插话」，发送键提示「插话发送」，确认读到 Host 默认值 |
+| 模拟器热更新 | 保持该会话运行，在 Host 把 `busyEnter` 改回 `queue` | 约 1.5s 内输入条自动变成「排队」、提示「排队发送」，确认 `settings/document-updated` 会触发重读 |
+
+未跑：Redmi Note 5 物理机点按（端到端在 redroid14 验证；物理机未单独回归）。
+
 ### 2026-12-12，v1.0.2 发布构建
 
 `pubspec.yaml` 升到 `1.0.2+3`（1.0.1+2 的下一版，versionCode 单调递增）。

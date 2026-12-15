@@ -18,7 +18,10 @@ Widget wrap(Widget child) => ProviderScope(
   ),
 );
 
-Widget composer({required bool running}) => Composer(
+Widget composer({
+  required bool running,
+  PromptMode defaultMode = PromptMode.queue,
+}) => Composer(
   sessionId: 's1',
   running: running,
   inboxCount: 0,
@@ -27,6 +30,7 @@ Widget composer({required bool running}) => Composer(
   permissionPreset: null,
   agentPreset: null,
   agentPresetLocked: false,
+  defaultMode: defaultMode,
 );
 
 String? tooltipOf(WidgetTester tester, IconData icon) {
@@ -114,6 +118,80 @@ void main() {
     expect(find.text('插话'), findsNothing);
   });
 
+  testWidgets('运行中默认发送方式跟随 Host busyEnter=steer', (tester) async {
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.steer)),
+    );
+    await tester.tap(find.text('生成中 · 输入后可插话或排队'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '补一句');
+    await tester.pump();
+
+    expect(find.text('插话'), findsOneWidget);
+    expect(tooltipOf(tester, AppIcons.send), '插话发送');
+
+    await tester.tap(find.text('插话'));
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+    expect(tooltipOf(tester, AppIcons.send), '排队发送');
+  });
+
+  testWidgets('一轮结束后回到 Host 默认插话，而不是固定回排队', (tester) async {
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.steer)),
+    );
+    await tester.tap(find.text('生成中 · 输入后可插话或排队'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '插一句');
+    await tester.pump();
+    await tester.tap(find.text('插话'));
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+
+    await tester.pumpWidget(
+      wrap(composer(running: false, defaultMode: PromptMode.steer)),
+    );
+    await tester.pump();
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.steer)),
+    );
+    await tester.pump();
+
+    expect(find.text('插话'), findsOneWidget);
+    expect(find.text('排队'), findsNothing);
+  });
+
+  testWidgets('运行中 Host 改默认方式：未手切则跟随，手切后保留本轮选择', (tester) async {
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.queue)),
+    );
+    await tester.tap(find.text('生成中 · 输入后可插话或排队'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '补一句');
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.steer)),
+    );
+    await tester.pump();
+    expect(find.text('插话'), findsOneWidget);
+
+    await tester.tap(find.text('插话'));
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.queue)),
+    );
+    await tester.pump();
+    await tester.pumpWidget(
+      wrap(composer(running: true, defaultMode: PromptMode.steer)),
+    );
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+  });
+
   testWidgets('窄屏 360dp 生成中：发送键不被挤出屏幕', (tester) async {
     tester.view.physicalSize = const Size(1080, 1920);
     tester.view.devicePixelRatio = 3;
@@ -135,6 +213,7 @@ void main() {
           permissionPreset: null,
           agentPreset: null,
           agentPresetLocked: false,
+          defaultMode: PromptMode.queue,
         ),
       ),
     );

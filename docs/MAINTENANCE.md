@@ -21,6 +21,7 @@ state/ 不 import ui/
 | `DshClient` / cookie / mux 状态 | `ConnectionController` | 当前主机；切换即关闭 |
 | 会话目录 / 归档集合 | `SessionsController` | 当前连接 |
 | 单会话转录 | `ChatController(sessionId)` | 打开会话期间 |
+| Host 默认发送方式（`ui-conversation.busyEnter`） | `serverBusyEnterProvider` | 聊天输入条挂载期间；跟随连接与设置更新 |
 | 文件 / 终端 / 工作区 | 各自 controller | 页面/连接期间 |
 | 外观 | `SettingsController` | 全 App |
 

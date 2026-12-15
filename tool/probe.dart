@@ -50,6 +50,12 @@ Future<void> main(List<String> args) async {
         '模型目录(models/catalog): ${models.groups.length} 个 provider, ${models.models.length} 个模型',
       );
     }
+    try {
+      final section = await client.settingsSection('ui-conversation');
+      stdout.writeln('busyEnter: ${section?.value['busyEnter'] ?? '(未提供)'}');
+    } on DshException catch (e) {
+      stdout.writeln('busyEnter: 读取失败（${e.message}）');
+    }
   } finally {
     await client.close();
   }
