@@ -266,7 +266,7 @@ accent 的使用位置：强调色（seed）只出现在主按钮/发送键、�
 - 行内代码：等宽 0.875 倍字号、`codeWellBg` 底、0.5 边、圆角 6、左右 4 / 上下 1（`app/lib/ui/chat/render/markdown_body.dart:195-205`）。
 - 标题 20/18/16.5/16/15/15 w600，行高 1.4–1.45；链接主色 + 0.6 下划线；引用左侧 3 条 outlineVariant；列表圆点 5（`markdown_body.dart:169-217,234-240`）。
 - 表格：0.5 细线、表头 `codeWellHeader`、隔行 5–6% onSurface、单元格 12/8、单列最大 260、整表放不下横向滚动（`markdown_body.dart:241-256`）。
-- 链接点击（`markdown_body.dart:285-359`）：`http`/`https`/`mailto` 直接交给系统；工作区文件（相对路径按会话 cwd 展开，`path:12` / `path:12:5` 的行号后缀先剥掉）在 App 内打开预览页；`example.com` 这类裸域名先在工作区 stat 同名文件，没有才弹「在浏览器打开 host？」；锚点、`javascript:`、`intent:`、`tel:` 不动作。本 app 的纯解析在 `lib/ui/chat/markdown_links.dart`，路由在 `lib/ui/chat/markdown_link_actions.dart`，预览页仍是 `lib/ui/files/files_page.dart`（文本行号列不可选中，内容横向滚动；读取失败显示可行动的提示 + 重试，不做无限后台重试）。
+- 链接点击（`markdown_body.dart:285-359`）：`http`/`https`/`mailto` 直接交给系统；工作区文件（相对路径按会话 cwd 展开，`path:12` / `path:12:5` 的行号后缀先剥掉）在 App 内打开预览页；`example.com` 这类裸域名先在工作区 stat 同名文件，没有才弹「在浏览器打开 host？」；锚点、`javascript:`、`intent:`、`tel:` 不动作。本 app 的纯解析在 `lib/ui/chat/markdown_links.dart`，路由在 `lib/ui/chat/markdown_link_actions.dart`，预览页仍是 `lib/ui/files/files_page.dart`（Markdown 文件默认渲染、页头可切带行号的源码，渲染里的相对链接按 Markdown 文件目录解析；其他文本行号列不可选中，内容横向滚动；读取失败显示可行动的提示 + 重试，不做无限后台重试）。
 - 图片（`markdown_image.dart:131-200,518-522`）：`![alt](url)` 在正文里**不内联解码**，只显示一行「图标 + 文件名 + 工作区图片/host」入口；点击后工作区图复用 `FilePreviewPage`（路径/大小/缩放），网络与 `data:image` 用独立 `ImagePreviewPage`（`InteractiveViewer` 0.8–5×）。入口是卡片玻璃、圆角 10；列表滚动不再解码长截图。本 app 在 `lib/ui/chat/markdown_image.dart`。
 
 ---

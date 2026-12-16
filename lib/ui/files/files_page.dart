@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/connection.dart';
 import '../../state/files.dart';
+import '../chat/chat_session_scope.dart';
+import '../chat/markdown_view.dart';
 import '../common/backdrop.dart';
 import '../common/format.dart';
 import '../theme/theme.dart';
@@ -221,7 +223,7 @@ class _EntryRow extends StatelessWidget {
   }
 }
 
-class FilePreviewPage extends ConsumerWidget {
+class FilePreviewPage extends ConsumerStatefulWidget {
   const FilePreviewPage({
     super.key,
     required this.sessionId,
@@ -234,7 +236,27 @@ class FilePreviewPage extends ConsumerWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FilePreviewPage> createState() => _FilePreviewPageState();
+}
+
+/// 当前文件所在目录，用于解析渲染后 Markdown 里的相对链接/图片：
+/// `docs/notes.md` → `docs`，根目录文件 → `''`，绝对路径保留原根。
+String _parentDirectory(String path) {
+  final normalized = path.replaceAll('\\', '/');
+  final cut = normalized.lastIndexOf('/');
+  if (cut < 0) return '';
+  if (cut == 0) return '/';
+  return normalized.substring(0, cut);
+}
+
+class _FilePreviewPageState extends ConsumerState<FilePreviewPage> {
+  bool _showSource = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sessionId = widget.sessionId;
+    final path = widget.path;
+    final name = widget.name;
     final preview = ref.watch(
       filePreviewProvider((sessionId: sessionId, path: path)),
     );
@@ -243,8 +265,12 @@ class FilePreviewPage extends ConsumerWidget {
         ? info!.absolutePath!
         : path;
     final size = info?.size;
+    final markdown = isMarkdownPath(path);
+    final fileText = info?.text;
+    final canRenderMarkdown =
+        markdown && fileText != null && fileText.isNotEmpty;
     final colors = DshColors.of(context);
-    final text = Theme.of(context).textTheme;
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       body: DshBackdrop(
         child: SafeArea(
@@ -268,7 +294,7 @@ class FilePreviewPage extends ConsumerWidget {
                             name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: text.titleSmall,
+                            style: textTheme.titleSmall,
                           ),
                           Text(
                             size == null
@@ -283,6 +309,12 @@ class FilePreviewPage extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    if (canRenderMarkdown)
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _showSource = !_showSource),
+                        child: Text(_showSource ? '预览' : '源码'),
+                      ),
                   ],
                 ),
               ),
@@ -300,7 +332,7 @@ class FilePreviewPage extends ConsumerWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 24),
                           child: Text(
                             filePreviewErrorText(e),
-                            style: text.bodySmall,
+                            style: textTheme.bodySmall,
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -343,7 +375,7 @@ class FilePreviewPage extends ConsumerWidget {
                       return Center(
                         child: Text(
                           '这个文件是空的',
-                          style: text.bodySmall?.copyWith(
+                          style: textTheme.bodySmall?.copyWith(
                             color: colors.textTertiary,
                           ),
                         ),
@@ -357,12 +389,22 @@ class FilePreviewPage extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _CodePreview(text: value.text!, colors: colors),
+                              if (markdown && !_showSource)
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ChatSessionScope(
+                                    sessionId: sessionId,
+                                    baseDir: _parentDirectory(path),
+                                    child: MarkdownView(text: value.text!),
+                                  ),
+                                )
+                              else
+                                _CodePreview(text: value.text!, colors: colors),
                               if (value.note != null) ...[
                                 const SizedBox(height: 10),
                                 Text(
                                   value.note!,
-                                  style: text.labelSmall?.copyWith(
+                                  style: textTheme.labelSmall?.copyWith(
                                     color: colors.textDisabled,
                                   ),
                                 ),

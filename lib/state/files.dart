@@ -94,6 +94,13 @@ class WorkspaceFilesController extends Notifier<WorkspaceFilesState> {
 String joinPath(String base, String name) =>
     base.isEmpty ? name : '$base/$name';
 
+/// 文件预览是否按渲染后的 Markdown 显示（按扩展名判断，不猜内容）。
+bool isMarkdownPath(String path) {
+  final name = path.replaceAll('\\', '/').split('/').last;
+  final ext = _ext(name);
+  return ext == 'md' || ext == 'markdown';
+}
+
 final workspaceFilesProvider = NotifierProvider.autoDispose
     .family<WorkspaceFilesController, WorkspaceFilesState, String>(
       WorkspaceFilesController.new,

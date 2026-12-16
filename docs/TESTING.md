@@ -62,6 +62,21 @@ flutter doctor
 
 ## 6. 执行记录
 
+### 2026-12-17，Markdown 文件预览默认渲染
+
+`FilePreviewPage` 对 `.md` / `.markdown` 默认用聊天同款 `MarkdownView` 渲染，页头可切「源码」；
+渲染内容包在 `ChatSessionScope` 里，相对链接/图片按当前 Markdown 文件所在目录解析。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 状态单测 | `flutter test test/state/files_test.dart` | 通过：`.md` / `.markdown` 大小写不敏感，`.txt` / `.md.bak` 等不误判 |
+| Widget | `flutter test test/ui/file_preview_test.dart` | 12 项通过：Markdown 默认渲染并可切源码、非 Markdown 仍显示源码且无切换、渲染后的相对链接按 `docs/notes.md` → `docs/other.md` 解析；原有二进制/文本断言不变 |
+| 静态检查 | `flutter analyze` | No issues found |
+| 全量 | `flutter test` | 252 passed |
+| 构建 | `tool/build_apk.sh --debug --arm64` | 产出 `build/app/outputs/flutter-apk/app-debug-arm64.apk`（150M） |
+| 真机 b980400 | `adb -s b980400 install -r app-debug-arm64.apk` 后用机上已配置主机打开「工作区文件」→ `AGENTS.md` | 默认显示渲染后的标题/列表/行内代码/链接，无 `#`/`**` 源码；右上角「源码」显示带行号原文，点「预览」恢复渲染 |
+| 真机相对链接 | 渲染页点 `docs/README.md` | 推入 `FilePreviewPage`，标题 `README.md`，路径 `/data/src/dsh-android/docs/README.md`，正文默认渲染（表格/链接） |
+
 ### 2026-12-15，运行中默认发送方式跟随 Host（临时 Host 0.2.3-alpha.4）
 
 DSH Web 的「繁忙时的发送行为」对应 Host 设置 `ui-conversation.busyEnter`。App 读
