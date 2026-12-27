@@ -59,7 +59,8 @@ tool/build_apk.sh --release --arm64      # Release APK（仅 arm64-v8a，约 28 
 tool/build_apk.sh --release --both       # 同时产出通用包和 arm64 包
 ```
 
-发布：GitHub Actions → **Release APK**，输入 tag 后自动构建并创建 Release（见 [docs/RELEASE.md](docs/RELEASE.md)）。
+发布：GitHub Actions → **Release APK** → **Run workflow**（分支选 `main`）；版本号取自 `pubspec.yaml`，
+工作流自动推导并创建 tag、构建两个 APK 并上传 Release（见 [docs/RELEASE.md](docs/RELEASE.md)）。
 
 产物：`build/app/outputs/flutter-apk/` 下的 `app-debug.apk`（或 `app-release.apk` 通用包）、
 `app-release-universal.apk`、`app-release-arm64.apk`。

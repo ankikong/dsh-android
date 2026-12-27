@@ -62,6 +62,20 @@ flutter doctor
 
 ## 6. 执行记录
 
+### 2026-12-27，v1.0.3 发布构建
+
+`pubspec.yaml` 升到 `1.0.3+4`（1.0.2+3 的下一版，versionCode 单调递增）。
+
+| 项 | 命令/操作 | 结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | No issues found |
+| 单元 + widget | `flutter test` | 252 passed |
+| Release（universal） | `PUB_HOSTED_URL=https://pub.dev tool/build_apk.sh --release --both` | `app-release-universal.apk` 82 MB；`aapt2`：`versionCode='4'`、`versionName='1.0.3'`；ABI arm64-v8a / armeabi-v7a / x86_64；SHA-256 `16e0be2b…b191e0` |
+| Release（arm64） | 同上 | `app-release-arm64.apk` 29 MB；`versionCode='4'`；`libapp.so` / `libflutter.so` 仅在 `lib/arm64-v8a`（aapt2 的 native-code 另列出其他 ABI 极小的 `libdatastore_shared_counter.so`）；SHA-256 `97eb769d…b984e7` |
+| 签名 | `apksigner verify --print-certs` | 证书 `CN=DSH Android, OU=Release, O=ankikong`，SHA-256 `5a1b783e…5aa3fe`，与 1.0.2 同证书 |
+| 覆盖升级 | redroid14 x86_64：`adb install -r app-release-universal.apk` + 启动 | 1.0.2（versionCode 3）原地升到 1.0.3（versionCode 4），`topResumedActivity` 为 `cn.ankikong.dsh/cn.ankikong.dsh_android.MainActivity` |
+| b980400 | 未覆盖安装 | 保留机上 1.0.2+3 与已配置的主机/token；需要时单独 `install -r` |
+
 ### 2026-12-17，Markdown 文件预览默认渲染
 
 `FilePreviewPage` 对 `.md` / `.markdown` 默认用聊天同款 `MarkdownView` 渲染，页头可切「源码」；
